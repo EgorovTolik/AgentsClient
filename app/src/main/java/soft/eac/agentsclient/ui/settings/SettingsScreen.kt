@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,6 +24,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,6 +35,15 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -199,7 +210,7 @@ fun SettingsScreen(
         resetting = true
         runCatching { viewModel.resetAllSessions() }
             .onSuccess { res ->
-                toast(if (res.ok) "✓ Сброшено сессий: ${res.sessions}" else "Сброс не выполнен")
+                toast(if (res.ok) "Сброшено сессий: ${res.sessions}" else "Сброс не выполнен")
                 refreshSessions()
             }
             .onFailure { toast(describeError(it)) }
@@ -216,7 +227,7 @@ fun SettingsScreen(
                 title = { Text("Настройки системы", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = { guard(onBack) }) {
-                        Text("←", style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                     }
                 },
                 actions = {
@@ -342,43 +353,42 @@ private fun SettingsContent(
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         // ---------- Сессии агентов ----------
-        Card {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsSectionHeader("Сессии")
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (sessions == null) {
+                Text("Загрузка статуса сессий…", style = MaterialTheme.typography.bodyMedium)
+            } else if (busyCount > 0) {
                 Text(
-                    text = "СЕССИИ АГЕНТОВ",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "Активных цепочек: $busyCount. Сброс станет доступен, когда все агенты завершат работу.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = semantic.warn,
                 )
-                if (sessions == null) {
-                    Text("Загрузка статуса сессий…", style = MaterialTheme.typography.bodyMedium)
-                } else if (busyCount > 0) {
-                    Text(
-                        text = "Активных цепочек: $busyCount. Сброс станет доступен, когда все агенты завершат работу.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = semantic.warn,
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        sessions.active.forEach { a ->
-                            Text(
-                                text = "• ${contextName(a.ctxId)} · ${agentName(a.agentId)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    sessions.active.forEach { a ->
+                        Text(
+                            text = "• ${contextName(a.ctxId)} · ${agentName(a.agentId)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                } else {
-                    Text("Все агенты свободны.", style = MaterialTheme.typography.bodyMedium)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onResetRequest,
-                        enabled = busyCount == 0 && !resetting,
-                    ) {
-                        Text(if (resetting) "Сброс…" else "■ Сбросить сессии")
-                    }
-                    OutlinedButton(onClick = onRefreshSessions, enabled = !resetting) {
-                        Text("↻ Обновить")
-                    }
+            } else {
+                Text("Все агенты свободны.", style = MaterialTheme.typography.bodyMedium)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onResetRequest,
+                    enabled = busyCount == 0 && !resetting,
+                ) {
+                    // material3 1.4.0: иконка кнопки — через RowScope-контент (leadingIcon нет).
+                    Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (resetting) "Сброс…" else "Сбросить сессии")
+                }
+                OutlinedButton(onClick = onRefreshSessions, enabled = !resetting) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Обновить")
                 }
             }
         }
@@ -393,6 +403,7 @@ private fun SettingsContent(
         )
 
         // ---------- Порт сервера ----------
+        SettingsSectionHeader("Порт")
         LabeledNumberField(
             label = "Порт сервера",
             help = "Изменение порта требует перезапуск сервера.",
@@ -405,26 +416,24 @@ private fun SettingsContent(
         ProvidersSection(form = form, onFormChange = onFormChange)
 
         // ---------- Токен доступа ----------
-        SectionField(
-            label = "Токен доступа (authToken)",
-            help = "Минимум 8 символов. Пустое значение — токен будет очищен. " +
-                "«$MASKED_SECRET» без изменения означает «оставить текущий токен».",
-        ) {
+        SettingsSectionHeader("Токен доступа")
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             SecretTextField(
                 value = form.authToken,
                 placeholder = if (!form.authToken.isNullOrEmpty() && form.authToken.trim() == MASKED_SECRET) "$MASKED_SECRET — токен сохранён" else "authToken",
                 savedNote = form.authToken.trim() == MASKED_SECRET,
                 onValueChange = { v -> onFormChange { it.copy(authToken = v) } },
             )
+            Text(
+                text = "Минимум 8 символов. Пустое значение — токен будет очищен. " +
+                    "«$MASKED_SECRET» без изменения означает «оставить текущий токен».",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         // ---------- Ограничения ----------
-        HorizontalDivider()
-        Text(
-            text = "ОГРАНИЧЕНИЯ",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        SettingsSectionHeader("Ограничения")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             LabeledNumberField(
                 label = "Макс. передач в цепочке",
@@ -481,12 +490,23 @@ private fun SettingsContent(
         }
 
         // ---------- Примечание ----------
-        Text(
-            text = "⚠️ Ограничения применяются после рестарта сервера. Модель и провайдеры — для новых сессий.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 16.dp),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(
+                Icons.Filled.Warning,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp).padding(top = 2.dp),
+            )
+            Text(
+                text = "Ограничения применяются после рестарта сервера. Модель и провайдеры — для новых сессий.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -507,11 +527,7 @@ private fun ModelSection(
     val currentSuffix = if (modelValue.contains('/')) modelValue.substringAfter('/') else modelValue
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "МОДЕЛЬ ИИ",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        SettingsSectionHeader("Модель", padded = false)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             EnumDropdown(
                 options = providerIds.ifEmpty { listOf(form.selectedProviderId).filter { it.isNotBlank() } },
@@ -535,11 +551,19 @@ private fun ModelSection(
             )
         }
         if (modelsStale) {
-            Text(
-                text = "⚠️ Провайдер недоступен — показан кеш моделей.",
-                style = MaterialTheme.typography.bodySmall,
-                color = semantic.warn,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = semantic.warn,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Провайдер недоступен — показан кеш моделей.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = semantic.warn,
+                )
+            }
         }
         if (modelValue.isNotEmpty()) {
             Text(
@@ -559,11 +583,7 @@ private fun ProvidersSection(
     onFormChange: ((SettingsFormData) -> SettingsFormData) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = "ПРОВАЙДЕРЫ",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        SettingsSectionHeader("Провайдеры")
         if (form.providers.isEmpty()) {
             Text(
                 text = "Провайдеры не настроены.",
@@ -585,7 +605,12 @@ private fun ProvidersSection(
                         IconButton(onClick = {
                             onFormChange { it.copy(providers = it.providers.filterIndexed { i, _ -> i != index }) }
                         }) {
-                            Text("✕", color = MaterialTheme.colorScheme.error)
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Удалить провайдера",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                     OutlinedTextField(
@@ -605,10 +630,14 @@ private fun ProvidersSection(
                 }
             }
         }
-        TextButton(onClick = {
-            onFormChange { it.copy(providers = it.providers + SettingsProviderEntry()) }
-        }) {
-            Text("+ Добавить провайдера")
+        OutlinedButton(
+            onClick = {
+                onFormChange { it.copy(providers = it.providers + SettingsProviderEntry()) }
+            },
+        ) {
+            Icon(Icons.Filled.Add, contentDescription = null)
+            Spacer(Modifier.width(6.dp))
+            Text("Добавить провайдера")
         }
     }
 }
@@ -624,6 +653,21 @@ private fun updateProviderEntry(
 }
 
 // ---------- Переиспользуемые поля ----------
+
+/** Заголовок секции grouped-list (§C/A4): labelMedium + onSurfaceVariant. */
+@Composable
+private fun SettingsSectionHeader(title: String, padded: Boolean = true) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = if (padded) {
+            Modifier.padding(top = 8.dp, bottom = 4.dp)
+        } else {
+            Modifier.padding(bottom = 4.dp)
+        },
+    )
+}
 
 /** Секция формы: подпись + help-текст + контент. */
 @Composable
@@ -699,7 +743,11 @@ private fun SecretTextField(
                 placeholder = { Text(placeholder) },
                 trailingIcon = {
                     IconButton(onClick = { shown = !shown }) {
-                        Text(if (shown) "🙈" else "👁", style = MaterialTheme.typography.bodyMedium)
+                        Icon(
+                            if (shown) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = if (shown) "Скрыть" else "Показать",
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 },
                 modifier = Modifier.weight(1f),

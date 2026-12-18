@@ -13,19 +13,26 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -35,6 +42,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +58,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -104,7 +118,8 @@ private fun isValidSkillId(id: String): Boolean = Regex("^[a-z0-9][a-z0-9_-]*$")
  * см. отчёт WP-4.2). Save = PUT (или POST при создании) через [AppViewModel]; ошибки → тосты.
  * Уход при dirty (назад / смена навыка) — confirm-диалог (зеркало useDirtyFormGuard).
  *
- * Узкие экраны: список/форма переключаются ☰-кнопкой топбара; широкие — Row list|form.
+ * Узкие экраны: список/fullscreen-форма; возврат к списку — стрелка-back в detail и
+ * системный back (BackHandler); широкие — Row list|form.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -308,12 +323,12 @@ fun SkillsScreen(
                 title = { Text("Навыки", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = { guard(onBack) }) {
-                        Text("←", style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                     }
                 },
                 actions = {
                     IconButton(onClick = { scope.launch { refreshList() } }) {
-                        Text("↻", style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.Filled.Refresh, contentDescription = "Обновить список навыков")
                     }
                 },
             )
@@ -323,7 +338,7 @@ fun SkillsScreen(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
         ) {
             val wide = maxWidth >= 720.dp
-            // Узкий экран: список / форма переключаются ☰-кнопкой топбара.
+            // Узкий экран: список / fullscreen-форма; возврат к списку — стрелка-back + BackHandler.
             var mobileShowList by rememberSaveable { mutableStateOf(true) }
 
             when {
@@ -359,18 +374,36 @@ fun SkillsScreen(
                 mobileShowList || frm == null -> SkillsListPane(
                     skills = skills,
                     selectedId = if (isNew) null else selectedId,
+                    // Узкий экран: выбор навыка открывает detail (mobileShowList = false);
+                    // dirty-guard общий — подтверждение «Уйти» тоже откроет форму.
                     onSelect = { id ->
-                        if (id != selectedId || isNew) guard { selectSkill(id) }
+                        guard {
+                            if (id != selectedId || isNew) selectSkill(id)
+                            mobileShowList = false
+                        }
                     },
-                    onNew = { createNew() },
+                    onNew = { guard { createNew(); mobileShowList = false } },
                     modifier = Modifier.fillMaxSize(),
                 )
 
                 else -> Column(Modifier.fillMaxSize()) {
-                    TextButton(
-                        onClick = { mobileShowList = true },
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    ) { Text("☰ Навыки") }
+                    // Системный back при открытом detail возвращает к списку (perennial back-паттерн).
+                    BackHandler(enabled = !mobileShowList) { mobileShowList = true }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { mobileShowList = true }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Назад к списку навыков",
+                            )
+                        }
+                        Text("Навыки", style = MaterialTheme.typography.titleMedium)
+                    }
                     SkillsDetailPane(
                         form = frm,
                         original = orig,
@@ -462,66 +495,91 @@ private fun SkillsListPane(
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 items(skills, key = { it.id }) { skill ->
                     val selected = skill.id == selectedId
-                    Column(
+                    // ListItem-строка: min 64dp, leading Bolt в container-круге (M3-list pattern).
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 64.dp)
                             .clickable { onSelect(skill.id) }
                             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f) else MaterialTheme.colorScheme.background)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "⚡ ${skill.name}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Bolt,
+                                contentDescription = null,
+                                tint = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    semantic.warn
+                                },
+                                modifier = Modifier.size(20.dp),
                             )
-                            if (skill.autoApply == true) {
-                                Surface(
-                                    color = semantic.warnContainer,
-                                    shape = MaterialTheme.shapes.extraSmall,
-                                ) {
-                                    Text(
-                                        text = "авто",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = semantic.warn,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = skill.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (skill.autoApply == true) {
+                                    // Авто-apply — компактный M3-chip вместо текстовой пилюли.
+                                    AssistChip(
+                                        onClick = {},
+                                        label = { Text("авто") },
+                                        colors = AssistChipDefaults.assistChipColors(
+                                            containerColor = semantic.warnContainer,
+                                            labelColor = semantic.warn,
+                                        ),
+                                        modifier = Modifier.heightIn(min = 28.dp),
                                     )
                                 }
                             }
-                        }
-                        if (!skill.description.isNullOrBlank()) {
+                            if (!skill.description.isNullOrBlank()) {
+                                Text(
+                                    text = skill.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             Text(
-                                text = skill.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
+                                text = skill.id,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text(
-                            text = skill.id,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.outline,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
             }
         }
         HorizontalDivider()
-        Button(
-            onClick = onNew,
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        ) {
-            Text("+ Новый навык")
+        OutlinedButton(onClick = onNew, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            // material3 1.4.0: иконка кнопки — через RowScope-контент (leadingIcon нет).
+            Icon(Icons.Filled.Add, contentDescription = null)
+            Spacer(Modifier.width(6.dp))
+            Text("Новый навык")
         }
     }
 }
@@ -735,7 +793,13 @@ private fun SkillsFormPane(
                     onClick = onDeleteClick,
                     enabled = !saving && !deleting,
                 ) {
-                    Text(if (deleting) "Удаление…" else "🗑 Удалить", color = MaterialTheme.colorScheme.error)
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (deleting) "Удаление…" else "Удалить", color = MaterialTheme.colorScheme.error)
                 }
                 Spacer(Modifier.width(8.dp))
             }

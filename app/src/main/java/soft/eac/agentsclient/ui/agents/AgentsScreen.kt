@@ -3,6 +3,9 @@ package soft.eac.agentsclient.ui.agents
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +24,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -38,7 +43,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -58,7 +68,8 @@ import soft.eac.agentsclient.domain.AppViewModel
  * (updateAgentRaw), success → тост «Агент сохранён» + rebaseline формы. Уход при dirty
  * (назад / смена агента) — confirm-диалог (зеркало useDirtyFormGuard).
  *
- * Узкие экраны: список/fullscreen-переключение через ☰ в топбаре; широкие — Row list|form.
+ * Узкие экраны: список/fullscreen-переключение; возврат к списку — стрелка-back в detail и
+ * системный back (BackHandler); широкие — Row list|form.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -144,6 +155,11 @@ fun AgentsScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Редактор агентов", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    IconButton(onClick = { guard(onBack) }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                    }
+                },
                 actions = {
                     TextButton(
                         onClick = save,
@@ -158,7 +174,7 @@ fun AgentsScreen(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
         ) {
             val wide = maxWidth >= 720.dp
-            // Узкий экран: список / форма переключаются ☰-кнопкой топбара.
+            // Узкий экран: список / fullscreen-форма; возврат к списку — стрелка-back + BackHandler.
             var mobileShowList by rememberSaveable { mutableStateOf(true) }
 
             when {
@@ -188,18 +204,36 @@ fun AgentsScreen(
                 mobileShowList || frm == null -> AgentListPane(
                     agents = agents,
                     selectedId = selectedId,
+                    // Узкий экран: выбор агента открывает detail (mobileShowList = false);
+                    // dirty-guard общий — подтверждение «Уйти» тоже откроет форму.
                     onSelect = { id ->
-                        if (id != selectedId) guard { selectedId = id }
+                        guard {
+                            if (id != selectedId) selectedId = id
+                            mobileShowList = false
+                        }
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
 
                 else -> Column(Modifier.fillMaxSize()) {
+                    // Системный back при открытом detail возвращает к списку (perennial back-паттерн).
+                    BackHandler(enabled = !mobileShowList) { mobileShowList = true }
                     // В форме на узком экране — строка «← Агенты» (web drawer-кнопка списка).
-                    TextButton(
-                        onClick = { mobileShowList = true },
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    ) { Text("☰ Агенты") }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { mobileShowList = true }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Назад к списку агентов",
+                            )
+                        }
+                        Text("Агенты", style = MaterialTheme.typography.titleMedium)
+                    }
                     AgentDetailPane(
                         form = frm,
                         original = orig,
@@ -266,40 +300,76 @@ private fun AgentListPane(
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(agents, key = { it.id }) { agent ->
                     val selected = agent.id == selectedId
-                    Column(
+                    // ListItem-строка: min 64dp, leading SmartToy в container-круге (M3-list pattern).
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 64.dp)
                             .clickable { onSelect(agent.id) }
                             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f) else MaterialTheme.colorScheme.background)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = agent.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (!agent.description.isNullOrBlank()) {
+                        AgentAvatar(selected = selected)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                text = agent.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = agent.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!agent.description.isNullOrBlank()) {
+                                Text(
+                                    text = agent.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = agent.id,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text(
-                            text = agent.id,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.outline,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
             }
         }
+    }
+}
+
+/** Leading-иконка строки агента: SmartToy в container-круге (primaryContainer при selected). */
+@Composable
+private fun AgentAvatar(selected: Boolean, icon: ImageVector = Icons.Filled.SmartToy) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                }
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 

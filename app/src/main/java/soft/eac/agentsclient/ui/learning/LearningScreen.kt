@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,6 +32,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.School
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -124,21 +137,29 @@ fun LearningScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Text("←", style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                     }
                 },
                 title = {
-                    Column {
-                        Text(
-                            text = currentAgentName?.let { "🎓 Обучение: $it" } ?: "🎓 Обучение",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.School,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(end = 8.dp),
                         )
-                        Text(
-                            text = "Сессии обучения (${sessions.size})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Column {
+                            Text(
+                                text = currentAgentName?.let { "Обучение: $it" } ?: "Обучение",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "Сессии обучения (${sessions.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 },
             )
@@ -158,7 +179,10 @@ fun LearningScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = ::createSession, enabled = agentId != null) {
-                        Text("+ Создать сессию")
+                        // material3 1.4.0: иконка кнопки — через RowScope-контент (leadingIcon нет).
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Создать сессию")
                     }
                 }
             }
@@ -302,9 +326,9 @@ private fun AgentDropdown(
 }
 
 /**
- * Строка сессии обучения (web LearningPage.tsx строка списка): ✅-галочка завершённой,
+ * Строка сессии обучения (web LearningPage.tsx строка списка): CheckCircle-иконка завершённой,
  * имя (дефолт — «Сессия dd.MM.yy HH:mm»), время создания, пульс-точка запущенного
- * агента; тап по строке — открыть; ⋮-меню: Переименовать / Завершить / Удалить.
+ * агента; тап по строке — открыть; MoreVert-меню: Переименовать / Завершить / Удалить.
  */
 @Composable
 private fun SessionRow(
@@ -320,6 +344,8 @@ private fun SessionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            // ListItem-минимум 56dp (tap-target ≥48dp).
+            .heightIn(min = 56.dp)
             .padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -331,7 +357,12 @@ private fun SessionRow(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (session.completed) {
-                    Text("✅", fontSize = 12.sp)
+                    Icon(
+                        Icons.Filled.CheckCircle,
+                        contentDescription = "Завершена",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
                     Spacer(Modifier.width(4.dp))
                 }
                 Text(
@@ -365,16 +396,35 @@ private fun SessionRow(
         }
         Box {
             IconButton(onClick = { menuOpen = true }) {
-                Text("⋮", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = "Действия сессии",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(text = { Text("▶ Открыть") }, onClick = { menuOpen = false; onOpen() })
-                DropdownMenuItem(text = { Text("✏️ Переименовать") }, onClick = { menuOpen = false; onRename() })
+                DropdownMenuItem(
+                    text = { Text("Открыть") },
+                    leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+                    onClick = { menuOpen = false; onOpen() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Переименовать") },
+                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                    onClick = { menuOpen = false; onRename() },
+                )
                 if (!session.completed) {
-                    DropdownMenuItem(text = { Text("✓ Завершить") }, onClick = { menuOpen = false; onComplete() })
+                    DropdownMenuItem(
+                        text = { Text("Завершить") },
+                        leadingIcon = { Icon(Icons.Filled.Check, contentDescription = null) },
+                        onClick = { menuOpen = false; onComplete() },
+                    )
                 }
                 DropdownMenuItem(
-                    text = { Text("🗑 Удалить", color = MaterialTheme.colorScheme.error) },
+                    text = { Text("Удалить", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    },
                     onClick = { menuOpen = false; onDeleteRequest() },
                 )
             }

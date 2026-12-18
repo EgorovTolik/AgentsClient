@@ -3,7 +3,6 @@ package soft.eac.agentsclient.ui.plans
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +19,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.MoreHoriz
 import soft.eac.agentsclient.data.model.Plan
 import soft.eac.agentsclient.data.model.PlanStatus
 import soft.eac.agentsclient.data.model.PlanStep
@@ -111,7 +118,12 @@ private fun EmptyPlanContent(onClose: () -> Unit, onCreateClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("📋", style = MaterialTheme.typography.displaySmall)
+        Icon(
+            Icons.Filled.Description,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(48.dp),
+        )
         Spacer(Modifier.height(12.dp))
         Text(
             text = "План не задан",
@@ -164,7 +176,7 @@ private fun PlanContent(
                 )
             }
             IconButton(onClick = onClose) {
-                Text("✕", style = MaterialTheme.typography.titleMedium, color = Slate500)
+                Icon(Icons.Filled.Close, contentDescription = "Закрыть", tint = Slate500)
             }
         }
 
@@ -230,13 +242,15 @@ private fun StepItem(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Chevron сворачивания вложенных шагов (или пустой слот — выравнивание).
+            // Tap-target: стандартный IconButton = 48dp (M3 min touch target).
             if (hasNested) {
-                TextButton(
-                    onClick = { expanded = !expanded },
-                    modifier = Modifier.width(28.dp),
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    Text(if (expanded) "▼" else "▶", style = MaterialTheme.typography.labelSmall, color = Slate500)
+                IconButton(onClick = { expanded = !expanded }) {
+                    Icon(
+                        if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (expanded) "Свернуть подплан" else "Развернуть подплан",
+                        tint = Slate500,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             } else {
                 Spacer(Modifier.width(28.dp))
@@ -261,7 +275,7 @@ private fun StepItem(
             // ⋯ → DropdownMenu статусов (web <select> с 4 опциями).
             Box {
                 IconButton(onClick = { menuOpen = true }) {
-                    Text("⋯", style = MaterialTheme.typography.titleMedium, color = Slate500)
+                    Icon(Icons.Filled.MoreHoriz, contentDescription = "Статус шага", tint = Slate500)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     StepStatus.entries.forEach { status ->
