@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Вариант 4: «переговоры агентов» — два перекрывающихся речевых пузыря (multi + client chat):
+  задний белый с индиговым кантом, передний сплошной Indigo600. Светлый холст.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Задний пузырь (правый-низ): белый с лёгким индиговым кантом + хвост. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:strokeColor="#FFA5B4FC"
+        android:strokeWidth="1.5"
+        android:pathData="M59,44 H71 A9,9 0 0 1 80,53 V61 A9,9 0 0 1 71,70 H59 A9,9 0 0 1 50,61 V53 A9,9 0 0 1 59,44 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M66,69 L76,76 L58,69 Z" />
+
+    <!-- Передний пузырь (левый-верх): сплошной Indigo600 + хвост. -->
+    <path
+        android:fillColor="#FF4F46E5"
+        android:pathData="M39,32 H51 A9,9 0 0 1 60,41 V49 A9,9 0 0 1 51,58 H39 A9,9 0 0 1 30,49 V41 A9,9 0 0 1 39,32 Z" />
+    <path
+        android:fillColor="#FF4F46E5"
+        android:pathData="M38,57 L30,68 L48,57 Z" />
+</vector>
