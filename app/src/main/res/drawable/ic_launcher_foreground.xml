@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Вариант 10: «наблюдатель» — минималистичное око (миндалевидный контур), радужка
-  Indigo200 с тремя тёмными узлами-агентами внутри: мультиагентный наблюдатель. Safe-zone ~66dp.
+  Вариант 3: «орбита агентов» — центральный хаб-координатор и три узла-агента на орбитальном
+  кольце с лучами связи (multiagents как рой согласованных агентов). Safe-zone ~66dp.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -9,26 +9,38 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Миндалик глаза: две дуги от (30,54) до (78,54). -->
+    <!-- Орбитальное кольцо r=20 вокруг центра (54,54), полупрозрачное белое. -->
     <path
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4.5"
-        android:strokeLineCap="round"
-        android:pathData="M30,54 Q54,32 78,54 Q54,76 30,54 Z" />
+        android:strokeAlpha="0.4"
+        android:strokeWidth="2"
+        android:pathData="M34,54 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0 Z" />
 
-    <!-- Радужка r=8, Indigo200. -->
+    <!-- Лучи хаб → агенты. -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.9"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M54,54 L54,34 M54,54 L36.7,64 M54,54 L71.3,64" />
+
+    <!-- Агент-спутник: верх (Indigo200). -->
     <path
         android:fillColor="#FFC7D2FE"
-        android:pathData="M46,54 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z" />
+        android:pathData="M49,34 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 Z" />
 
-    <!-- Три агента-узла внутри радужки (треугольником), тёмные. -->
+    <!-- Агент-спутник: лево-низ (Indigo200). -->
     <path
-        android:fillColor="#FF1E1B4B"
-        android:pathData="M51.8,50.5 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
+        android:fillColor="#FFC7D2FE"
+        android:pathData="M31.7,64 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 Z" />
+
+    <!-- Агент-спутник: право-низ (Indigo200). -->
     <path
-        android:fillColor="#FF1E1B4B"
-        android:pathData="M47.4,58 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
+        android:fillColor="#FFC7D2FE"
+        android:pathData="M66.3,64 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 Z" />
+
+    <!-- Центральный хаб-координатор r=7.5, белый. -->
     <path
-        android:fillColor="#FF1E1B4B"
-        android:pathData="M56.2,58 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M46.5,54 a7.5,7.5 0 1,0 15,0 a7.5,7.5 0 1,0 -15,0 Z" />
 </vector>
