@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +31,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Forum
@@ -50,7 +50,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,10 +65,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -172,7 +169,8 @@ fun formatBytes(bytes: Long?): String {
  * заголовок «Multiagents», секция «Контексты задач» («+ Новый чат» с Add-иконкой),
  * список контекстов, сгруппированных по дням ([groupContextsByDay]), строка контекста —
  * ListItem-паттерн (leading Forum-иконка, selected-фон secondaryContainer, min 56dp,
- * kebab MoreVert-меню: архив/анализ/удаление), inline-rename по двойному тапу;
+ * kebab MoreVert-меню: переименовать/архив/анализ/удаление); переименование — явный пункт
+ * меню с диалогом ввода (web useContextRenaming шлёт тот же CliMsg.rename_context);
  * footer-секция «АГЕНТЫ» (свёрнута по умолчанию) — строки на [ListItem].
  *
  * Мутации идут через [AppViewModel] (CliMsg к серверу; стор применит результат из WS).
@@ -199,19 +197,20 @@ fun SidebarContent(
     // Открытие drawer'а — перечитать размеры контекстов (бейджи размера в строках).
     LaunchedEffect(Unit) { viewModel.refreshContextSizes() }
 
-    // Inline-rename (web useContextRenaming): id переименовываемого + черновик значения.
-    var renamingId by remember { mutableStateOf<String?>(null) }
-    var renameText by remember { mutableStateOf("") }
+    // Rename через диалог (⋮-меню → «Переименовать»): целевой контекст + черновик.
+    // Отправка — CliMsg.rename_context; стор применит context_renamed из WS.
+    var renameTarget by remember { mutableStateOf<ContextMeta?>(null) }
+    var renameDraft by remember { mutableStateOf("") }
 
     // Секция «АГЕНТЫ» в footer свёрнута по умолчанию (фидбек владельца); состояние живёт
     // только пока открыт drawer — это ок по спеке задачи.
     var agentsExpanded by remember { mutableStateOf(false) }
 
     fun confirmRename() {
-        val id = renamingId ?: return
-        renamingId = null // гасим до потери фокуса, чтобы onBlur не вызвал повторно
-        val name = renameText.trim()
-        if (name.isNotEmpty()) viewModel.renameContext(id, name)
+        val c = renameTarget ?: return
+        renameTarget = null
+        val name = renameDraft.trim()
+        if (name.isNotEmpty()) viewModel.renameContext(c.id, name)
     }
 
     // Подтверждение удаления (web App.tsx: confirm «Удалить контекст "…"?»).
@@ -310,18 +309,14 @@ fun SidebarContent(
                             agentNameOf = agentNameOf,
                             archiveStatus = archiveStatuses[ctx.id],
                             sizeBytes = contextSizes[ctx.id],
-                            renaming = renamingId == ctx.id,
-                            renameText = renameText,
                             onSelect = {
                                 viewModel.selectContext(ctx.id)
                                 onCloseDrawer()
                             },
-                            onStartRename = {
-                                renamingId = ctx.id
-                                renameText = ctx.name
+                            onRenameClick = {
+                                renameTarget = ctx
+                                renameDraft = ctx.name
                             },
-                            onRenameChange = { renameText = it },
-                            onRenameConfirm = ::confirmRename,
                             onPrepareArchive = { viewModel.prepareArchive(ctx.id) },
                             onDownloadArchive = {
                                 val url = archiveStatuses[ctx.id]?.url
@@ -393,6 +388,38 @@ fun SidebarContent(
         }
     }
 
+    // Диалог переименования (⋮-меню → «Переименовать»): поле ввода + Отмена/Переименовать.
+    renameTarget?.let { _ ->
+        val focusRequester = remember { FocusRequester() }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Переименовать чат") },
+            text = {
+                TextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it },
+                    singleLine = true,
+                    label = { Text("Название") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { confirmRename() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = ::confirmRename,
+                    enabled = renameDraft.isNotBlank(),
+                ) { Text("Переименовать") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("Отмена") }
+            },
+        )
+        LaunchedEffect(Unit) {
+            try { focusRequester.requestFocus() } catch (_: IllegalStateException) { /* поле ещё не прикреплено */ }
+        }
+    }
+
     // Confirm-диалог удаления контекста.
     deleteTarget?.let { ctx ->
         AlertDialog(
@@ -417,8 +444,8 @@ fun SidebarContent(
 /**
  * Строка контекста — ListItem-стиль (web Sidebar.tsx: кнопка выбора + индикатор архива +
  * ⋮-меню): leading Forum-иконка, selected-состояние = фон secondaryContainer (pill 16dp),
- * min-высота строки 56dp (tap-target ≥48dp). Одиночный тап по текстовой зоне — выбор;
- * двойной — inline-rename. Kebab — IconButton MoreVert (дефолт 48dp).
+ * min-высота строки 56dp (tap-target ≥48dp). Тап по текстовой зоне — выбор; переименование —
+ * пункт «Переименовать» в kebab-меню (диалог у владельца строки). Kebab — IconButton MoreVert.
  */
 @Composable
 private fun ContextRow(
@@ -428,12 +455,8 @@ private fun ContextRow(
     agentNameOf: (String?) -> String,
     archiveStatus: ArchiveStatus?,
     sizeBytes: Long?,
-    renaming: Boolean,
-    renameText: String,
     onSelect: () -> Unit,
-    onStartRename: () -> Unit,
-    onRenameChange: (String) -> Unit,
-    onRenameConfirm: () -> Unit,
+    onRenameClick: () -> Unit,
     onPrepareArchive: () -> Unit,
     onDownloadArchive: () -> Unit,
     onGeneralAnalysis: () -> Unit,
@@ -477,42 +500,11 @@ private fun ContextRow(
             modifier = Modifier
                 .weight(1f)
                 // Тап-детектор только на текстовой колонке — кнопки архива/меню справа не перехватываются.
-                .pointerInput(renaming, ctx.id) {
-                    if (!renaming) {
-                        detectTapGestures(
-                            onTap = { onSelect() },
-                            onDoubleTap = { onStartRename() },
-                        )
-                    }
-                }
+                .clickable { onSelect() }
                 .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         ) {
-            if (renaming) {
-                val focusRequester = remember { FocusRequester() }
-                LaunchedEffect(Unit) {
-                    try { focusRequester.requestFocus() } catch (_: IllegalStateException) { /* поле ещё не прикреплено */ }
-                }
-                TextField(
-                    value = renameText,
-                    onValueChange = onRenameChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onRenameConfirm() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusEvent { e ->
-                        // Потеря фокуса — подтверждение (зеркало web onBlur → onRenameConfirm).
-                        if (!e.isFocused) onRenameConfirm()
-                    },
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedIndicatorColor = MaterialTheme.colorScheme.primary,
-                        unfocusedIndicatorColor = MaterialTheme.colorScheme.outline,
-                    ),
-                )
-            } else {
-                Text(
-                    text = ctx.name,
+            Text(
+                text = ctx.name,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -562,7 +554,6 @@ private fun ContextRow(
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
-            }
         }
 
         // ---------- Индикатор архива / ⋮-меню (R1: Material Icons вместо emoji-глифов) ----------
@@ -604,6 +595,11 @@ private fun ContextRow(
                 )
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("Переименовать") },
+                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                    onClick = { menuOpen = false; onRenameClick() },
+                )
                 DropdownMenuItem(
                     text = { Text("Скачать архив") },
                     leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
