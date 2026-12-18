@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,12 +27,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusEvent
@@ -63,7 +78,7 @@ import soft.eac.agentsclient.data.repo.ArchiveStatus
 import soft.eac.agentsclient.domain.AppViewModel
 import soft.eac.agentsclient.ui.chat.rows.agentColorHex
 import soft.eac.agentsclient.ui.nav.Routes
-import soft.eac.agentsclient.ui.theme.Emerald400
+import soft.eac.agentsclient.ui.theme.LocalSemanticColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -148,17 +163,19 @@ fun formatBytes(bytes: Long?): String {
 // ============ Содержимое drawer ============
 
 /**
- * Содержимое navigation-drawer — зеркало web/src/components/Sidebar.tsx: шапка «Multiagents»
- * с ссылками навигации, «+ Новый чат», список контекстов, сгруппированных по дням создания
- * ([groupContextsByDay]); строка контекста — имя, точка-пульс активного агента, счётчик передач,
- * время создания, размер и статус архива; kebab-меню (архив/анализ/удаление); inline-rename по
- * двойному тапу; footer со списком агентов и цветными id-бейджами.
+ * Содержимое navigation-drawer чата (R1: drawer — ТОЛЬКО контексты чата; разделы
+ * Агенты/Навыки/Обучение/Настройки переехали в нижний NavigationBar AppRoot):
+ * заголовок «Multiagents», секция «Контексты задач» («+ Новый чат» с Add-иконкой),
+ * список контекстов, сгруппированных по дням ([groupContextsByDay]), строка контекста —
+ * ListItem-паттерн (leading Forum-иконка, selected-фон secondaryContainer, min 56dp,
+ * kebab MoreVert-меню: архив/анализ/удаление), inline-rename по двойному тапу;
+ * footer-секция «АГЕНТЫ» (свёрнута по умолчанию) — строки на [ListItem].
  *
  * Мутации идут через [AppViewModel] (CliMsg к серверу; стор применит результат из WS).
  *
- * @param onNavigate навигация NavHost ([Routes.*]).
- * @param onCloseDrawer закрыть drawer (тап по контексту / навигация / новый чат).
- * @param onToast тост-сообщение (ссылка архива, заглушки экранов) → Snackbar владельца.
+ * @param onNavigate навигация NavHost ([Routes.*]) — пока только «Общий анализ» (mistakes).
+ * @param onCloseDrawer закрыть drawer (тап по контексту / новый чат).
+ * @param onToast тост-сообщение (ссылка архива) → Snackbar владельца.
  */
 @Composable
 fun SidebarContent(
@@ -203,7 +220,7 @@ fun SidebarContent(
     val groups = remember(contexts) { groupContextsByDay(contexts) }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // ---------- Шапка ----------
+        // ---------- Шапка (навигация разделов переехала в bottom-бар — R1) ----------
         Column(Modifier.padding(16.dp)) {
             Text("Multiagents", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(
@@ -211,36 +228,33 @@ fun SidebarContent(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(12.dp))
-            SidebarNavButton(icon = "🤖", label = "Редактор агентов", onClick = { onNavigate(Routes.AGENTS) })
-            Spacer(Modifier.height(8.dp))
-            // Обучение (WP-6.1): в web-сайдбаре прямой ссылки на #/training нет — вход шёл из
-            // редактора агентов; на Android добавлена явная кнопка навигации рядом.
-            SidebarNavButton(icon = "🎓", label = "Обучение", onClick = { onNavigate(Routes.TRAINING) })
-            Spacer(Modifier.height(8.dp))
-            SidebarNavButton(icon = "⚡", label = "Навыки", onClick = { onNavigate(Routes.SKILLS) })
-            Spacer(Modifier.height(8.dp))
-            SidebarNavButton(icon = "⚙️", label = "Настройки", onClick = { onNavigate(Routes.SETTINGS) })
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         // ---------- Список контекстов ----------
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
                 text = "КОНТЕКСТЫ ЗАДАЧ",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
             )
+            // «+ Новый чат» — TextButton с leadingIcon Add (R1: вместо текстового «+»).
             TextButton(onClick = {
                 viewModel.createChat()
                 onCloseDrawer()
             }) {
-                Text("+ Новый чат", fontSize = 13.sp)
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text("Новый чат")
             }
         }
 
@@ -299,12 +313,13 @@ fun SidebarContent(
 
         // ---------- Footer: агенты (сворачиваемый, collapsed по умолчанию) ----------
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable { agentsExpanded = !agentsExpanded }
-                    .padding(vertical = 4.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -314,38 +329,39 @@ fun SidebarContent(
                     fontWeight = FontWeight.Medium,
                 )
                 Spacer(Modifier.weight(1f))
-                Text(
-                    text = if (agentsExpanded) "▾" else "▸",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Icon(
+                    imageVector = if (agentsExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = if (agentsExpanded) "Свернуть список агентов" else "Развернуть список агентов",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
                 )
             }
             if (agentsExpanded) {
-                Spacer(Modifier.height(6.dp))
+                // Строки-агенты — ListItem-паттерн: цветной id-бейдж + имя (web agentColor).
                 agents.forEach { agent ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // Бейдж id с цветной рамкой (web: agentColor(a.id) → border-*-500).
-                        val c = Color(agentColorHex(agent.id))
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .border(width = 1.dp, color = c, shape = RoundedCornerShape(4.dp))
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                        ) {
-                            Text(text = agent.id, fontSize = 10.sp, color = c, maxLines = 1)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = agent.name,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    ListItem(
+                        leadingContent = {
+                            // Бейдж id с цветной рамкой (web: agentColor(a.id) → border-*-500).
+                            val c = Color(agentColorHex(agent.id))
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .border(width = 1.dp, color = c, shape = RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            ) {
+                                Text(text = agent.id, fontSize = 10.sp, color = c, maxLines = 1)
+                            }
+                        },
+                        headlineContent = {
+                            Text(
+                                text = agent.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
                 }
             }
         }
@@ -372,26 +388,11 @@ fun SidebarContent(
     }
 }
 
-/** Строка-ссылка навигации в шапке drawer'а (web Sidebar.tsx: a[href="#/…"]). */
-@Composable
-private fun SidebarNavButton(icon: String, label: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(icon, fontSize = 12.sp)
-        Spacer(Modifier.width(8.dp))
-        Text(text = label, style = MaterialTheme.typography.labelMedium)
-    }
-}
-
 /**
- * Строка контекста (web Sidebar.tsx: кнопка выбора + индикатор архива + ⋮-меню).
- * Одиночный тап по текстовой зоне — выбор; двойной — inline-rename.
+ * Строка контекста — ListItem-стиль (web Sidebar.tsx: кнопка выбора + индикатор архива +
+ * ⋮-меню): leading Forum-иконка, selected-состояние = фон secondaryContainer (pill 16dp),
+ * min-высота строки 56dp (tap-target ≥48dp). Одиночный тап по текстовой зоне — выбор;
+ * двойной — inline-rename. Kebab — IconButton MoreVert (дефолт 48dp).
  */
 @Composable
 private fun ContextRow(
@@ -428,18 +429,24 @@ private fun ContextRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 56.dp)
             .padding(horizontal = 8.dp, vertical = 2.dp)
-            .then(
-                if (isActive) {
-                    // Активный контекст: indigo bg/10 + рамка (спека задачи; web — bg-slate-800).
-                    Modifier
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
-                } else Modifier
-            )
-            .padding(vertical = 4.dp),
+            .clip(RoundedCornerShape(16.dp))
+            // Selected-pill: фон secondaryContainer + primary-tint leading-иконки (M3 ListItem-selected).
+            .background(if (isActive) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(
+            imageVector = Icons.Filled.Forum,
+            contentDescription = null,
+            tint = if (isActive) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+        )
+
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -452,7 +459,7 @@ private fun ContextRow(
                         )
                     }
                 }
-                .padding(start = 8.dp, end = 4.dp),
+                .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         ) {
             if (renaming) {
                 val focusRequester = remember { FocusRequester() }
@@ -484,7 +491,11 @@ private fun ContextRow(
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isActive) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // Точка агента строки; emerald-пульс когда цепочка контекста запущена.
@@ -528,7 +539,8 @@ private fun ContextRow(
             }
         }
 
-        // ---------- Индикатор архива / ⋮-меню ----------
+        // ---------- Индикатор архива / ⋮-меню (R1: Material Icons вместо emoji-глифов) ----------
+        val semantic = LocalSemanticColors.current
         when (archiveStatus?.state) {
             ArchiveState.QUEUED, ArchiveState.PREPARING -> CircularProgressIndicator(
                 modifier = Modifier
@@ -538,30 +550,49 @@ private fun ContextRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            ArchiveState.READY -> TextButton(onClick = onDownloadArchive) {
-                Text("⬇", fontSize = 13.sp, color = Emerald400)
+            ArchiveState.READY -> IconButton(onClick = onDownloadArchive) {
+                Icon(
+                    imageVector = Icons.Filled.ArrowDownward,
+                    contentDescription = "Скачать готовый архив",
+                    tint = semantic.run,
+                    modifier = Modifier.size(20.dp),
+                )
             }
 
-            ArchiveState.ERROR -> Text("⚠️", fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp))
+            ArchiveState.ERROR -> Icon(
+                imageVector = Icons.Filled.Warning,
+                contentDescription = "Ошибка архивации",
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 6.dp).size(18.dp),
+            )
 
             null -> Unit
         }
 
         Box {
             IconButton(onClick = { menuOpen = true }) {
-                Text("⋮", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(
+                    imageVector = Icons.Filled.MoreVert,
+                    contentDescription = "Меню контекста",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
-                    text = { Text("⬇️ Скачать архив") },
+                    text = { Text("Скачать архив") },
+                    leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
                     onClick = { menuOpen = false; onPrepareArchive() },
                 )
                 DropdownMenuItem(
-                    text = { Text("🔍 Общий анализ") },
+                    text = { Text("Общий анализ") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     onClick = { menuOpen = false; onGeneralAnalysis() },
                 )
                 DropdownMenuItem(
-                    text = { Text("🗑 Удалить", color = MaterialTheme.colorScheme.error) },
+                    text = { Text("Удалить", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    },
                     onClick = { menuOpen = false; onDeleteRequest() },
                 )
             }

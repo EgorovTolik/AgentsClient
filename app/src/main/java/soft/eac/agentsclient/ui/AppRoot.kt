@@ -1,12 +1,24 @@
 package soft.eac.agentsclient.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
@@ -18,9 +30,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,18 +37,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,11 +83,25 @@ import soft.eac.agentsclient.ui.skills.SkillsScreen
 import soft.eac.agentsclient.ui.theme.LocalSemanticColors
 import java.util.concurrent.atomic.AtomicLong
 
+/** Пункт нижнего NavigationBar: маршрут-вкладка + подпись + иконка (R1: Material Icons). */
+private data class BottomTab(val route: String, val label: String, val icon: ImageVector)
+
+/** 5 вкладок bottom-бара (Чат стартовый; порядок — по M3-гайду ≤5 пунктов). */
+private val BOTTOM_TABS = listOf(
+    BottomTab(Routes.CHAT, "Чат", Icons.Filled.Forum),
+    BottomTab(Routes.AGENTS, "Агенты", Icons.Filled.SmartToy),
+    BottomTab(Routes.SKILLS, "Навыки", Icons.Filled.Bolt),
+    BottomTab(Routes.TRAINING, "Обучение", Icons.Filled.School),
+    BottomTab(Routes.SETTINGS, "Настройки", Icons.Filled.Settings),
+)
+
 /**
- * Корень приложения после подключения к серверу: NavHost (чат/агенты/навыки/настройки),
- * ModalNavigationDrawer со списком контекстов ([SidebarContent], ☰ в топбаре чата), единый
- * [AppViewModel] (фабрика собирает RestClient + MultiagentsApi + WsClient + AppStateStore
- * из настроек) и глобальный error-overlay серверных ошибок (WP-5.2; web useErrorOverlay).
+ * Корень приложения после подключения к серверу: NavHost + нижний NavigationBar
+ * (5 вкладок: Чат/Агенты/Навыки/Обучение/Настройки; вложенные роуты бар скрывают),
+ * ModalNavigationDrawer ТОЛЬКО у чата — список контекстов ([SidebarContent], ☰ в топбаре чата;
+ * секции разделов переехали в бар), единый [AppViewModel] (фабрика собирает RestClient +
+ * MultiagentsApi + WsClient + AppStateStore из настроек) и глобальный error-overlay
+ * серверных ошибок (WP-5.2; web useErrorOverlay).
  */
 @Composable
 fun AppRoot(
@@ -117,6 +145,30 @@ fun AppRoot(
     val navController = rememberNavController()
     val uiScope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+
+    // Текущий маршрут → видимость bottom-бара (только tab-root'ы; вложенные экраны
+    // training-detail/mistakes и т.п. — системный back, без бара) и подсветка выбранной вкладки.
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    // Route-паттерн текущего destination («chat», «training/{agentId}», …) — сравнение
+    // с TAB_ROOTS решает и видимость бара, и подсветку выбранной вкладки.
+    val currentRoute = backStackEntry?.destination?.route
+    val showBottomBar = Routes.isTabRoot(currentRoute)
+
+    /**
+     * Выбор вкладки: launchSingleTop (повторный тап — no-op) + popUpTo(startDestination,
+     * inclusive=false) + restoreState/saveState — состояние каждой вкладки сохраняется
+     * при переключении (стандартный M3 bottom-navigation паттерн).
+     */
+    fun selectTab(route: String) {
+        navController.navigate(route) {
+            launchSingleTop = true
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            restoreState = true
+        }
+    }
+
+    // Ширина drawer'а: clamp min(320dp, 85% ширины экрана) — адаптив под узкие телефоны.
+    val drawerWidth = (LocalConfiguration.current.screenWidthDp.dp * 0.85f).coerceAtMost(320.dp)
     // Тосты drawer'а (ссылка архива, заглушки экранов) — отдельный SnackbarHost уровня AppRoot.
     val sidebarSnackHost = remember { SnackbarHostState() }
 
@@ -139,9 +191,10 @@ fun AppRoot(
     Box(modifier.fillMaxSize()) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = true, // swipe-to-open
+            // Drawer — только у чата (список контекстов): на других вкладках/детали swipe-off.
+            gesturesEnabled = currentRoute == Routes.CHAT,
             drawerContent = {
-                ModalDrawerSheet(modifier = Modifier.width(300.dp)) {
+                ModalDrawerSheet(modifier = Modifier.width(drawerWidth)) {
                     SidebarContent(
                         viewModel = viewModel,
                         onNavigate = { route ->
@@ -161,6 +214,20 @@ fun AppRoot(
                 modifier = Modifier.fillMaxSize(),
                 contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
                 snackbarHost = { SnackbarHost(sidebarSnackHost) },
+                bottomBar = {
+                    if (showBottomBar) {
+                        NavigationBar {
+                            BOTTOM_TABS.forEach { tab ->
+                                NavigationBarItem(
+                                    selected = currentRoute == tab.route,
+                                    onClick = { selectTab(tab.route) },
+                                    icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                    label = { Text(tab.label) },
+                                )
+                            }
+                        }
+                    }
+                },
             ) { innerPadding ->
                 // Открытие drawer'а — перечитать размеры контекстов для бейджей в строках.
                 LaunchedEffect(drawerState) {
@@ -276,7 +343,12 @@ private fun ErrorOverlayHost(
                     modifier = Modifier.widthIn(max = 360.dp).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(text = "⚠", color = semantic.error, style = MaterialTheme.typography.titleSmall)
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = "Ошибка",
+                        tint = semantic.error,
+                        modifier = Modifier.size(20.dp),
+                    )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = err.text,

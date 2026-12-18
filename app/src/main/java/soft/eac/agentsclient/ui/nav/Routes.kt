@@ -3,13 +3,23 @@ package soft.eac.agentsclient.ui.nav
 /**
  * Навигационные маршруты — зеркала hash-роутов веб-версии (web/src/App.tsx):
  * #chat (главный), #agents, #skills, #settings, #training/:agentId/:sessionId (WP-6.1).
- * Drawer/sidebar — волна 3.
+ * Drawer/sidebar — волна 3. R1: tab-root'ы нижнего NavigationBar описаны в [Routes.TAB_ROOTS].
  */
 object Routes {
     const val CHAT = "chat"
     const val AGENTS = "agents"
     const val SKILLS = "skills"
     const val SETTINGS = "settings"
+
+    /**
+     * Корневые маршруты вкладок bottom-бара (Чат/Агенты/Навыки/Обучение/Настройки).
+     * Вложенные роуты (training/{agentId}[/sessionId], mistakes/{ctxId}) бар скрывают —
+     * back на них системный.
+     */
+    val TAB_ROOTS = setOf(CHAT, AGENTS, SKILLS, TRAINING, SETTINGS)
+
+    /** Бар вкладок показывать только на tab-root; на вложенных экранах — скрыт. */
+    fun isTabRoot(route: String?): Boolean = route != null && route in TAB_ROOTS
 
     // ---------- Обучение (WP-6.1; web App.tsx: route.startsWith("#/training/")) ----------
 
