@@ -6,13 +6,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * Выбор навыков в чате (WP-4.2; зеркало состояния списка [Selected] в web SkillPicker.tsx).
+ * Выбор навыков внутри пикера (WP-4.2; зеркало состояния списка [Selected] в web SkillPicker.tsx).
  * Чистый JVM-слой без Compose-зависимостей: переключение/снятие/сброс выбранных id.
  * Хранит только выбор (Set<String>) — уже применённые навыки (store.appliedSkills) не входят
  * в выбор и отмечаются отдельно в пикере как «(применён)».
  *
- * Экран читает [selected] через collectAsStateWithLifecycle и сбрасывает через [clear]
- * после успешной отправки сообщения (порядок apply → message — в ChatScreen onSend).
+ * Выбор живёт внутри [SkillPicker]: после кнопки «Применить» (vm.applySkills) вызов [clear],
+ * отправка сообщения НЕ трогает выбор.
  */
 class SkillSelection(initial: Set<String> = emptySet()) {
 
@@ -21,7 +21,7 @@ class SkillSelection(initial: Set<String> = emptySet()) {
     /** Текущий выбор (id навыков, ещё не применённых к контексту). */
     val selected: StateFlow<Set<String>> = _selected.asStateFlow()
 
-    /** Снимок текущего выбора для синхронного чтения (в тестах и в onSend). */
+    /** Снимок текущего выбора для синхронного чтения (в тестах и в onApply). */
     val current: Set<String> get() = _selected.value
 
     fun toggle(id: String) {

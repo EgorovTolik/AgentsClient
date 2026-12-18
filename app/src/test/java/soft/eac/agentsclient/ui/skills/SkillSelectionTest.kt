@@ -3,6 +3,7 @@ package soft.eac.agentsclient.ui.skills
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -29,11 +30,10 @@ import soft.eac.agentsclient.domain.SentState
 import soft.eac.agentsclient.domain.WsClientPort
 import soft.eac.agentsclient.domain.WsConnState
 import soft.eac.agentsclient.domain.WsSendResult
-import soft.eac.agentsclient.ui.chat.sendWithSkills
 
 /**
- * Тесты выбора навыков и отправки с ними (WP-4.2): apply_skills шлётся ПЕРЕД message в том же порядке,
- * что вызывается из ChatScreen onSend; выбор сбрасывается только после успешной отправки.
+ * Тесты выбора навыков (WP-4.2): apply_skills шлётся по кнопке «Применить» внутри пикера;
+ * отправка сообщения НЕ скрывает apply — выбор живёт в [SkillPicker] и сбрасывается после apply.
  */
 class SkillSelectionTest {
 
@@ -84,7 +84,7 @@ class SkillSelectionTest {
         assertTrue(selection.current.isEmpty())
     }
 
-    // ---------- VM: applySkills ----------
+    // ---------- VM: applySkills (кнопка «Применить» в пикере) ----------
 
     @Test
     fun `applySkills шлёт ApplySkills с activeCtxId и ids`() {
@@ -111,64 +111,53 @@ class SkillSelectionTest {
         assertTrue(port.sent.isEmpty())
     }
 
-    // ---------- Полный поток: apply → message (ChatScreen onSend) ----------
+    // ---------- Новая семантика: отправка сообщения НЕ применяет навыки ----------
 
     @Test
-    fun `порядок apply → message в вызовах порта`() {
+    fun `отправка сообщения не шлёт ApplySkills`() {
         activateContext()
-        val selection = SkillSelection(setOf("s1", "s2"))
-        val ok = sendWithSkills(vm, selection, "привет", emptyList())
+        val ok = vm.sendText("привет", emptyList())
         assertTrue(ok)
-        assertEquals(2, port.sent.size)
-        val apply = port.sent[0] as CliMsg.ApplySkills
-        assertEquals("c1", apply.ctxId)
-        assertEquals(listOf("s1", "s2"), apply.skills)
-        val msg = port.sent[1] as CliMsg.Message
+        assertEquals(1, port.sent.size)
+        val msg = port.sent[0] as CliMsg.Message
         assertEquals("c1", msg.ctxId)
         assertEquals("привет", msg.text)
     }
 
     @Test
-    fun `сброс выбора после успешной отправки`() {
+    fun `reset после apply - выбор очищается при нажатии Применить`() {
         activateContext()
-        val selection = SkillSelection(setOf("s1"))
-        val ok = sendWithSkills(vm, selection, "привет", emptyList())
-        assertTrue(ok)
+        val selection = SkillSelection(setOf("s1", "s2"))
+        vm.applySkills(selection.current.toList())
+        selection.clear()
         assertTrue(selection.current.isEmpty())
+        assertEquals(1, port.sent.size)
+        assertTrue(port.sent[0] is CliMsg.ApplySkills)
     }
 
     @Test
-    fun `выбор НЕ сбрасывается и apply не уходит при пустом сообщении`() {
+    fun `отправка сообщения после apply не дублирует ApplySkills`() {
         activateContext()
         val selection = SkillSelection(setOf("s1"))
-        val ok = sendWithSkills(vm, selection, "   ", emptyList())
-        assertFalse(ok)
-        // Пустое сообщение: ни ApplySkills, ни Message не уходят; выбор сохраняется для повторной попытки.
-        assertTrue(port.sent.isEmpty())
-        assertEquals(setOf("s1"), selection.current)
-    }
-
-    @Test
-    fun `без выбора - отдельного ApplySkills нет, только Message`() {
-        activateContext()
-        val selection = SkillSelection()
-        val ok = sendWithSkills(vm, selection, "привет", emptyList())
+        vm.applySkills(selection.current.toList())
+        selection.clear()
+        val ok = vm.sendText("привет", emptyList())
         assertTrue(ok)
-        assertEquals(1, port.sent.size)
-        assertTrue(port.sent[0] is CliMsg.Message)
+        assertEquals(2, port.sent.size)
+        assertTrue(port.sent[0] is CliMsg.ApplySkills)
+        assertTrue(port.sent[1] is CliMsg.Message)
     }
 
     @Test
     fun `при отправке сообщения sentState подтверждается как в sendText`() = runBlocking {
         activateContext()
-        val selection = SkillSelection(setOf("s1"))
-        val ok = sendWithSkills(vm, selection, "привет", emptyList())
+        val ok = vm.sendText("привет", emptyList())
         assertTrue(ok)
         assertEquals(SentState.SENT_PENDING, vm.sentState.value)
         store.onWsMessage(ServerMsg.MessageReceivedMsg(ctxId = "c1"))
         // подтверждение пришло — состояние сбрасывается (как в AppViewModelTest)
         kotlinx.coroutines.withTimeoutOrNull(2_000) {
-            while (vm.sentState.value != SentState.IDLE) kotlinx.coroutines.delay(10)
+            while (vm.sentState.value != SentState.IDLE) delay(10)
         }
         assertEquals(SentState.IDLE, vm.sentState.value)
     }

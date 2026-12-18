@@ -199,14 +199,21 @@ done⇄in_progress, ⋯→DropdownMenu 4 статусов, пустое сост
 
 ## Фаза 4. Агенты и навыки
 
-### WP-4.1. Агент-редактор — `pending`
-- Зеркало AgentEditor.tsx: список агентов, detail (config + AGENT.md + rules/skills markdown),
-  PUT с merge-семантикой (частичный апдейт; model/thinkingLevel: string | null = сброс),
-  disabledTools чеклист из GET /api/tools.
+### WP-4.1. Агент-редактор — `done` (шаг 1 фазы 4)
+_Итог:_ `ui/agents/AgentsScreen.kt` — список+detail-форма (name/description/model±сброс,
+thinkingLevel-dropdown, forgetSession, systemPrompt, rules[], skills md-редактор,
+disabledTools-чеклист по группам /api/tools), dirty-guard; Api.kt `updateAgentRaw(JsonObject)`
++ `domain/AgentPatchBuilder` (dirty-diff → только изменённые поля, JsonNull = сброс) — закрыт
+known-issue #1; фикс контракта ToolGroup {id,title}. Тесты +26.
+Отчёт: flow-ai/results-wp-4.1-agents.md.
 
-### WP-4.2. Навыки — `pending`
-- SkillsPage (CRUD навыков: GET/POST/PUT/DELETE /api/skills).
-- SkillPicker в чате: выбор применённых навыков → WS apply_skills → skills_applied (только для активного контекста).
+### WP-4.2. Навыки — `done` (шаг 2 фазы 4)
+_Итог:_ `ui/skills/SkillsScreen.kt` (CRUD зеркало SkillsPage.tsx: автоApply-бейдж, create/edit/
+delete confirm, «↻ Обновить», dirty-guard) + `SkillPicker.kt` (🧩 → ModalBottomSheet,
+preselection appliedSkills) + InputArea-интеграция + VM.applySkills. Файлы навыка не
+редактируются (ограничение, web SectionFiles — бэклог). ⚠ Семантика apply: у нас перед
+отправкой сообщения, в вебе — по кнопке «Применить» в пикере → правкаFollowing (мелкий фиксер).
+Тесты +10. Итого фазы: **203/203 зелёных**.
 
 ## Фаза 5. Система
 

@@ -75,11 +75,11 @@ import soft.eac.agentsclient.data.repo.RecoveryEventType
 import soft.eac.agentsclient.domain.AppViewModel
 import soft.eac.agentsclient.domain.Attachment
 import soft.eac.agentsclient.domain.SentState
+import soft.eac.agentsclient.domain.WsConnState
 import soft.eac.agentsclient.ui.chat.rows.ChatRow
 import soft.eac.agentsclient.ui.chat.rows.buildChatRows
 import soft.eac.agentsclient.ui.plans.PlanEditorModal
 import soft.eac.agentsclient.ui.plans.PlanStatusBadge
-import soft.eac.agentsclient.ui.skills.SkillSelection
 import soft.eac.agentsclient.ui.theme.LocalSemanticColors
 
 /**
@@ -110,15 +110,13 @@ fun ChatScreen(
     val sentState by viewModel.sentState.collectAsStateWithLifecycle()
     val skills by viewModel.skills.collectAsStateWithLifecycle()
     val appliedSkills by viewModel.appliedSkills.collectAsStateWithLifecycle()
+    val connection by viewModel.connection.collectAsStateWithLifecycle()
 
     val listState = rememberLazyListState()
     val listScope = rememberCoroutineScope()
     var inputText by rememberSaveable { mutableStateOf("") }
     // Вложения не сериализуем (base64 большой) — живёт до перезапуска активити.
     var attachments by remember { mutableStateOf<List<Attachment>>(emptyList()) }
-    // Выбор навыков для следующего сообщения (WP-4.2): применяется перед отправкой, сбрасывается после успеха.
-    val skillSelection = remember { SkillSelection() }
-    val selectedSkillIds by skillSelection.selected.collectAsStateWithLifecycle()
 
     // Строки рендера + ⋮-меню (web ChatCore/MessageRow: Копировать / Удалить историю).
     val rows = remember(messages) { buildChatRows(messages) }
@@ -273,12 +271,11 @@ fun ChatScreen(
                         enabled = activeCtxId != null,
                         skills = skills,
                         appliedSkills = appliedSkills,
-                        selectedSkillIds = selectedSkillIds,
-                        onToggleSkill = { id -> skillSelection.toggle(id) },
-                        onRemoveSkill = { id -> skillSelection.remove(id) },
+                        onApplySkills = { ids -> viewModel.applySkills(ids) },
+                        skillsEnabled = connection == WsConnState.CONNECTED,
                         onSend = {
                             // Чистим поле/вложения только если сообщение реально dispatch'нуто (guard VM).
-                            if (sendWithSkills(viewModel, skillSelection, inputText, attachments)) {
+                            if (viewModel.sendText(inputText, attachments)) {
                                 inputText = ""
                                 attachments = emptyList()
                             }
@@ -569,32 +566,5 @@ private fun ChainWaitingBanner(
             color = LocalSemanticColors.current.info,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         )
-    }
-}
-// ============ Отправка с навыками (WP-4.2) ============
-
-/**
- * Отправка сообщения с выбранными навыками: apply_skills ПЕРЕД message (web apply_skills — мгновенно
- * при кнопке «Применить»; Android применяет выбор перед отправкой сообщения — сервер инжектит навыки
- * в промпт агента при его следующем запуске). При успешной отправке выбор сбрасывается; при отказе
- * (пустое сообщение / нет активного контекста) — сохраняется для повторной попытки.
- *
- * @return true — сообщение dispatched (вызывающий чистит поле/вложения).
- */
-internal fun sendWithSkills(
-    viewModel: AppViewModel,
-    selection: SkillSelection,
-    text: String,
-    attachments: List<Attachment>,
-): Boolean {
-    // Guard как в VM sendText: без текста и вложений сообщение не отправится — не применяем навыки напрасно.
-    if (text.trim().isEmpty() && attachments.isEmpty()) return false
-    val ids = selection.current.toList()
-    if (ids.isNotEmpty()) viewModel.applySkills(ids)
-    return if (viewModel.sendText(text, attachments)) {
-        selection.clear()
-        true
-    } else {
-        false
     }
 }
