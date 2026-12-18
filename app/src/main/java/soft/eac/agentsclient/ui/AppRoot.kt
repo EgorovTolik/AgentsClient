@@ -190,6 +190,11 @@ fun AppRoot(
     DisposableEffect(rootView) {
         val contentRoot: android.view.View =
             rootView.findViewById(android.R.id.content) ?: rootView
+        // Прежний слушатель сохраняем и восстанавливаем в onDispose (ревью 19 дек №4).
+        // Публичного геттера у View нет (только setter) — читаем поле рефлексией; если
+        // фреймворк скроет его — previous=null и onDispose просто снимает наш слушатель
+        // (поведение как раньше, деградация мягкая).
+        val previous = contentRoot.previousApplyWindowInsetsListener()
         val listener = android.view.View.OnApplyWindowInsetsListener { _, insets ->
             val bottom = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
             val visible = bottom > 0
@@ -198,8 +203,9 @@ fun AppRoot(
         }
         contentRoot.setOnApplyWindowInsetsListener(listener)
         contentRoot.requestApplyInsets()
-        onDispose { contentRoot.setOnApplyWindowInsetsListener(null) }
+        onDispose { contentRoot.setOnApplyWindowInsetsListener(previous) }
     }
+
 
     // ---------- Error-overlay (WP-5.2; web hooks/useErrorOverlay.ts) ----------
     // Серверные {type:"error"} видны на всех экранах: стек карточек bottom-end с автоскрытием ~5с.
@@ -510,3 +516,14 @@ fun createAppViewModelFactory(
         override fun <T : ViewModel> create(modelClass: Class<T>): T = create(modelClass, CreationExtras.Empty)
     }
 }
+/**
+ * Текущий слушатель inset'ов view через reflection (`View.mOnApplyWindowInsetsListener` —
+ * публичного геттера у setter'а нет). Если поле скрыто/переименовано — null, и
+ * вызывающий код восстановит «ничего» (см. DisposableEffect в [AppRoot]).
+ */
+private fun android.view.View.previousApplyWindowInsetsListener(): android.view.View.OnApplyWindowInsetsListener? =
+    runCatching {
+        val f = android.view.View::class.java.getDeclaredField("mOnApplyWindowInsetsListener")
+        f.isAccessible = true
+        f.get(this) as? android.view.View.OnApplyWindowInsetsListener
+    }.getOrNull()

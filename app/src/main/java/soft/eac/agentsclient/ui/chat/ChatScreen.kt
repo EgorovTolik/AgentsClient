@@ -164,7 +164,9 @@ fun ChatScreen(
     var showPlanEditor by remember { mutableStateOf(false) }
     // URL картинки для детального просмотра поверх чата (ImageViewer — lightbox;
     // открывает тап по инлайн-картинке через LocalChatImageTap).
-    var viewerUrl by remember { mutableStateOf<String?>(null) }
+    // rememberSaveable: поворот экрана при открытом lightbox не закрывает просмотр
+    // (ревью 19 дек, A-7).
+    var viewerUrl by rememberSaveable { mutableStateOf<String?>(null) }
 
     val nameOf: (String?) -> String = { id ->
         agents.firstOrNull { it.id == id }?.name ?: (id ?: "—")
@@ -216,14 +218,24 @@ fun ChatScreen(
         }
     }
 
-    // Авто-скролл К НОВОМУ СООБЩЕНИЮ вне зависимости от автора (пользователь/агент)
-    // и позиции скролла (фидбек владельца 19 дек): ключ по числу строк срабатывает и на
-    // эхо собственного отправления, и на входящие ответы агента/pill'ы handoff.
+    // Авто-скролл К НОВОМУ СООБЩЕНИЮ вне зависимости от АВТОРА (пользователь/агент)
+    // (фидбек владельца 19 дек): ключ по числу строк срабатывает и на эхо собственного
+    // отправления, и на входящие ответы агента.
+    // Компромисс ревью 19 дек (A-4): безусловно прыгаем только когда новая строка —
+    // user/assistant; системные pill'ы (handoff и т.п.) при промотанной истории НЕ
+    // выдёргивают читающего к низу (для них работает доводка по isNearBottom ниже).
     // Индекс — в listItems (строки + date-чипы дней), а не в rows: чип дня смещает
     // позицию последней строки, и скролл попадал на «предпоследний» элемент
     // (фидбек владельца 19 дек — кнопка «скролл вниз»). Все три call-site ниже.
-    LaunchedEffect(rows.size) {
-        if (listItems.isNotEmpty()) {
+    // Последняя строка — полноценное сообщение (user/assistant/thinking)?
+    val lastRowIsMessage = remember(rows) {
+        when (rows.lastOrNull()) {
+            is ChatRow.UserRow, is ChatRow.AssistantRow, is ChatRow.ThinkingGroup -> true
+            else -> false
+        }
+    }
+    LaunchedEffect(rows.size, lastRowIsMessage) {
+        if (listItems.isNotEmpty() && lastRowIsMessage) {
             listState.animateScrollToItem(listItems.lastIndex)
         }
     }
