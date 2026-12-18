@@ -104,6 +104,15 @@ fun AppRoot(
         )[AppViewModel::class.java]
     }
 
+    // Живые креды на уже созданном VM: remember(serverUrl, token) пересоздаёт фабрику, но
+    // ViewModelProvider с тем же store возвращает КЭШИРОВАННЫЙ VM — фабрика не вызывается,
+    // и creds-holder живого WsClient/RestClient остаётся со значениями первого создания
+    // (в т.ч. пустого эмисса DataStore → «Unable to resolve host»). Явно пушим актуальные
+    // значения из настроек; идентичный holder'у no-op (см. sink фабрики).
+    LaunchedEffect(serverUrl, token) {
+        viewModel.updateCredentials(serverUrl, token)
+    }
+
     val navController = rememberNavController()
     val uiScope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -361,7 +370,24 @@ fun createAppViewModelFactory(
                 scope = scope,
             )
             val bridge = WsClientBridge(ws, scope)
-            val vm = AppViewModel(store = store, ws = bridge, api = api)
+            val vm = AppViewModel(
+                store = store,
+                ws = bridge,
+                api = api,
+                // Живое обновление кредов (AppRoot.updateCredentials): тот же creds-holder,
+                // что читают urlProvider/tokenProvider. Без изменений — no-op (гонка первого
+                // эмисса/повторные сохранения); иначе подменяем креды и пересобираем WS-сессию
+                // под новый адрес (reconnectNow: cancel сокета + сброс backoff, сл. попытка
+                // перечитает провайдеры). Пустой URL не трогаем — AppRoot живёт только при
+                // isConfigured, а мусорный base лишь запечатал бы holder.
+                credentialsSink = { url, newToken ->
+                    val cur = creds.get()
+                    if (url.isNotBlank() && (url != cur.serverUrl || newToken != cur.token)) {
+                        creds.set(ServerCredentials(url, newToken))
+                        ws.reconnectNow()
+                    }
+                },
+            )
             vm.graphCloser = {
                 bridge.close()
                 scope.cancel()

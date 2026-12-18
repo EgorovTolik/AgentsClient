@@ -223,7 +223,9 @@ class WsClient(
             cont.resume(EpisodeResult(delayMs, suspect))
         }
 
-        val request = Request.Builder().url(currentWsUrl()).build()
+        val wsUrl = currentWsUrl()
+        Log.d("WsClient", "Подключение к: ${wsUrl.substringBefore('?')} (baseUrl='${baseUrlProvider()}')")
+        val request = Request.Builder().url(wsUrl).build()
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 everOpened.set(true)
@@ -295,6 +297,33 @@ class WsClient(
         // Офлайн (или сокет отдал message=false): кладём в outbox — сообщение не теряется.
         val r = outbox.offer(json)
         return SendResult(delivered = false, evictedOlder = r.evictedOlder)
+    }
+
+    /**
+     * Принудительный пересборка текущей сессии при живой смене кредов (url/token):
+     * отменяет открытый/открывающийся сокет и сбрасывает backoff-счётчик, чтобы
+     * следующая попытка подключилась к НОМУ baseUrl/token — провайдеры перечитываются
+     * перед каждым connect. Outbox не трогается: неотправленные сообщения выйдут при
+     * успешном onOpen новой сессии. Из уже [close]нутого клиента — no-op.
+     *
+     * Вызывается wiring'ом из updateCredentials-пути (AppRoot → AppViewModel);
+     * поток произвольный (синхронизировано под [lock]). Пауза до ретрая ≤ 1с
+     * (attempt сброшен в 0) — быстрее, чем ждать истечения текущего backoff.
+     */
+    fun reconnectNow() {
+        val stale = synchronized(lock) {
+            if (closed) return
+            attempt = 0
+            // Оба слота чистим: onFailure старого сокета придёт и резюмнет эпизод
+            // (scheduleRetry → delay ≤1с → новая попытка); новый сокет зарегистрируется,
+            // т.к. episodeSocket == null.
+            val stale = episodeSocket
+            webSocket = null
+            episodeSocket = null
+            stale
+        }
+        // cancel() гарантированно дёргает onFailure/onClosed → resume эпизода.
+        stale?.cancel()
     }
 
     /** Закрыть клиент: остановить цикл реконнекта, отменить сокет и shut down OkHttp. */

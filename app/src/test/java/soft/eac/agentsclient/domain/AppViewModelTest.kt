@@ -171,6 +171,25 @@ class AppViewModelTest {
         assertTrue(awaitUntil { port.sent.any { it is CliMsg.LoadContext && it.ctxId == "c1" } })
     }
 
+    // ---------- живое обновление кредов (creds-holder update) ----------
+
+    @Test
+    fun `updateCredentials делегирует значения в credentialsSink`() {
+        val calls = mutableListOf<Pair<String, String>>()
+        val localApi = MultiagentsApi(RestClient({ "http://127.0.0.1:9" }, { null }))
+        val vm2 = AppViewModel(store, port, localApi, scope, credentialsSink = { url, token -> calls += url to token })
+        vm2.updateCredentials("http://192.168.0.11:3000", "tok-1")
+        vm2.updateCredentials("http://other:3000", "tok-2")
+        assertEquals(listOf("http://192.168.0.11:3000" to "tok-1", "http://other:3000" to "tok-2"), calls)
+    }
+
+    @Test
+    fun `updateCredentials по умолчанию no-op (без sink VM не падает)`() {
+        // VM из setUp создан без credentialsSink — дефолтный no-op.
+        vm.updateCredentials("http://x:3000", "t")
+        assertTrue(port.sent.isEmpty())
+    }
+
     // ---------- фейковый порт ----------
 
     private class FakePort : WsClientPort {

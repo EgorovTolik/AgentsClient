@@ -210,7 +210,10 @@ class MistakesSessionUtilsTest {
             ws = port,
             api = MultiagentsApi(RestClient({ "http://127.0.0.1:9" }, { null })),
             injectedScope = scope,
-        ) { throw IllegalStateException("404 контекст не найден") }
+            // Именованно (не trailing-lambda): последним параметром конструктора теперь
+            // credentialsSink — mistakesSessionFetch больше не «последний».
+            mistakesSessionFetch = { throw IllegalStateException("404 контекст не найден") },
+        )
 
         val first = failing.ensureMistakesSession("c-x")
         assertTrue(first.isFailure)

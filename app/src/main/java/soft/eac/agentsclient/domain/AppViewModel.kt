@@ -82,6 +82,12 @@ class AppViewModel(
      * Инъектируем ради JVM-теста in-flight дедупа: два параллельных вызова = один fetch.
      */
     private val mistakesSessionFetch: suspend (String) -> MistakesSession = { api.mistakesSession(it) },
+    /**
+     * Живое обновление кредов подключения: замыкание фабрики, которое пишет в тот же
+     * creds-holder (откуда динамически читают urlProvider/tokenProvider RestClient/WsClient)
+     * и пересобирает WS-сессию под новый адрес. По умолчанию — no-op (тесты/превью).
+     */
+    private val credentialsSink: (url: String, token: String) -> Unit = { _, _ -> },
 ) : ViewModel() {
 
     companion object {
@@ -163,6 +169,21 @@ class AppViewModel(
     }
 
     // ---------- Действия ----------
+
+    /**
+     * Живое обновление кредов подключения ([updateCredentials] wiring: смена сервера/токена
+     * в SettingsScreen или новый эмисс DataStore). Пишет в creds-holder живого VM через
+     * [credentialsSink]; провайдеры WsClient/RestClient перечитают их на следующей попытке,
+     * а сокет со СТАРЫМ адресом пересоберётся немедленно.
+     *
+     * Зачем: `remember(serverUrl, token)` + ViewModelProvider при смене настроек возвращает
+     * КЭШИРОВАННЫЙ VM — фабрика не пересоздаётся, и первый (пустой) эмисс DataStore запечатывал
+     * креды первого создания навсегда («Unable to resolve host»). AppRoot дёргает этот метод
+     * из LaunchedEffect(serverUrl, token).
+     */
+    fun updateCredentials(url: String, token: String) {
+        credentialsSink(url, token)
+    }
 
     /** Выбрать контекст: load_context; store сделает активным по context_loaded. */
     fun selectContext(id: String) {
