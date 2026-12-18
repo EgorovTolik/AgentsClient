@@ -217,17 +217,19 @@ class AppStateStore(
         // useServerMessages.ts: contexts — setContexts + init recovery/plans + автозагрузка.
         put(ServerMsg.ContextsMsg::class, typed<ServerMsg.ContextsMsg> { m -> onContexts(m) })
 
-        // useServerMessages.ts: context_created — prepend + active + reset стримера.
-        // Prepend идемпотентен по id: если событие когда-нибудь начнёт приходить эхом
-        // (сервер шлёт create_context только создателю; см. docs/server-proposals/
-        // context-created-broadcast.md) — дубль в список не попадёт.
+        // useServerMessages.ts: context_created — proposal «context-created-broadcast»:
+        // prepend идемпотентен по id в обеих ветках; REMOTE-ветка (другой клиент
+        // создал чат) НЕ трогает activeCtx/стример/appliedSkills — экран не перехватываем.
         put(ServerMsg.ContextCreatedMsg::class, typed<ServerMsg.ContextCreatedMsg> { m ->
+            val isRemote = m.origin == ServerMsg.ContextCreatedOrigin.REMOTE
             _contexts.update { cs ->
                 if (cs.any { it.id == m.context.id }) cs else listOf(m.context) + cs
             }
-            setActiveCtx(m.context)
-            streamer.replaceMessages(emptyList())
-            _appliedSkills.value = m.context.skills ?: emptyList()
+            if (!isRemote) {
+                setActiveCtx(m.context)
+                streamer.replaceMessages(emptyList())
+                _appliedSkills.value = m.context.skills ?: emptyList()
+            }
         })
 
         // useServerMessages.ts: context_renamed — patch в списке + активном контексте.

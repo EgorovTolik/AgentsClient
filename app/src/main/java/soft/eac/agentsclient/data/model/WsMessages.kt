@@ -221,11 +221,23 @@ sealed interface ServerMsg {
         val contexts: List<ContextMeta>
     ) : ServerMsg
 
+    /**
+     * origin события context_created (ws-types.ts: WsMsgContextCreated.origin):
+     * LOCAL — соединение-создатель (prepend + switch), REMOTE — другой клиент
+     * (только идемпотентный prepend). null трактуется как LOCAL (back-compat).
+     */
+    @Serializable
+    enum class ContextCreatedOrigin {
+        @SerialName("local") LOCAL,
+        @SerialName("remote") REMOTE
+    }
+
     /** type: "context_created" — новый контекст создан (ws-types.ts: WsMsgContextCreated). */
     @Serializable
     @SerialName("context_created")
     data class ContextCreatedMsg(
-        val context: ContextMeta
+        val context: ContextMeta,
+        val origin: ContextCreatedOrigin? = null
     ) : ServerMsg
 
     /** type: "context_loaded" — контекст загружен, содержит сообщения (ws-types.ts: WsMsgContextLoaded). */

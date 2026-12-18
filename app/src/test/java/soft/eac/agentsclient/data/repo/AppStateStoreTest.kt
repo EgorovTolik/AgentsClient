@@ -66,6 +66,41 @@ class AppStateStoreTest {
     private fun loadedContext(ctx: ContextMeta, messages: List<ChatMessage> = emptyList()) =
         ServerMsg.ContextLoadedMsg(context = ctx, messages = messages)
 
+    // ---------- context_created (proposal «context-created-broadcast») ----------
+
+    @Test
+    fun `context_created local добавляет в список, ставит active и appliedSkills`() = runBlocking {
+        val c = ctx("c-new").copy(skills = listOf("sk1"))
+        store.onWsMessage(ServerMsg.ContextCreatedMsg(c, ServerMsg.ContextCreatedOrigin.LOCAL))
+        assertEquals("c-new", store.contexts.value.first().id)
+        assertEquals("c-new", store.activeCtxId.value)
+        assertEquals(listOf("sk1"), store.appliedSkills.value)
+    }
+
+    @Test
+    fun `context_created без origin трактуется как local (back-compat)`() = runBlocking {
+        store.onWsMessage(ServerMsg.ContextCreatedMsg(ctx("c-legacy")))
+        assertEquals("c-legacy", store.activeCtxId.value)
+    }
+
+    @Test
+    fun `context_created remote только prepend без перехвата экрана и с дедупом`() = runBlocking {
+        // Активный контекст уже есть — REMOTE-событие не должно его смещать.
+        store.onWsMessage(loadedContext(ctx("c-active")))
+        store.onWsMessage(
+            ServerMsg.ContextCreatedMsg(ctx("c-remote").copy(skills = listOf("skX")), ServerMsg.ContextCreatedOrigin.REMOTE)
+        )
+        assertEquals("c-active", store.activeCtxId.value)
+        assertTrue(store.contexts.value.any { it.id == "c-remote" })
+        // appliedSkills создателя не трогаем (у c-active их нет → пусто).
+        assertTrue(store.appliedSkills.value.isEmpty())
+        // Эхо/гонки: повторное событие не плодит дубль.
+        store.onWsMessage(
+            ServerMsg.ContextCreatedMsg(ctx("c-remote"), ServerMsg.ContextCreatedOrigin.REMOTE)
+        )
+        assertEquals(1, store.contexts.value.count { it.id == "c-remote" })
+    }
+
     // ---------- contexts: автозагрузка свежего чата ----------
 
     @Test
