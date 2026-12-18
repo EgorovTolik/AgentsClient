@@ -1,0 +1,12 @@
+*.iml
+.gradle
+/local.properties
+.idea/
+.pi/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+flow-ai/

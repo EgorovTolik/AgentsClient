@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">AgentsClient</string>
+
+    <!-- Экран подключения к серверу (WP-0.3) -->
+    <string name="connect_title">Подключение к серверу</string>
+    <string name="connect_subtitle">Мультиагентная система multiagents</string>
+    <string name="connect_url_label">Адрес сервера</string>
+    <string name="connect_token_label">Токен (если включена авторизация)</string>
+    <string name="connect_check">Проверить и сохранить</string>
+    <string name="connect_save_anyway">Сохранить без проверки</string>
+    <string name="connect_hint">Для эмулятора Android адрес хост-машины — %1$s. Токен сервера берётся из его config.json (auth.token).</string>
+
+    <!-- Главный экран (заглушка до WP-2.x) -->
+    <string name="main_placeholder_title">Подключено к серверу</string>
+    <string name="main_placeholder_body">Чат появится в фазе 2. Здесь будет список контекстов и лента сообщений.</string>
+    <string name="main_change_connection">Изменить подключение</string>
+</resources>
