@@ -42,6 +42,9 @@ private val INLINE_CODE_RE = Regex("`[^`\n]*`")
 
 /** Прозаическая строка: replace по всем сегментам вне inline-code. */
 private fun resolveOutsideCode(line: String, base: String): String {
+    // Отступённые на 4+ пробела / табуляции строки — indented code block (CommonMark):
+    // ссылки в них не резолвим (ревью правок, nit).
+    if (line.startsWith("    ") || line.startsWith("\t")) return line
     if (!line.contains("](")) return line
     val sb = StringBuilder(line.length + 16)
     var last = 0

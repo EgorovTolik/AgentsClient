@@ -76,6 +76,15 @@ class MarkdownLinksTest {
     }
 
     @Test
+    fun `indented code-блоки не переписываются`() {
+        val text = "Текст:\n\n    ![x](/api/ind.png)\n\nПотом: ![y](/api/prose.png)"
+        assertEquals(
+            "Текст:\n\n    ![x](/api/ind.png)\n\nПотом: ![y](http://h/api/prose.png)",
+            resolveRelativeMarkdownLinks(text, "http://h"),
+        )
+    }
+
+    @Test
     fun `inline-code не переписывается`() {
         val text = "Используй `[ссылка](/relative.md)` или ![img](/api/i.png)."
         assertEquals(

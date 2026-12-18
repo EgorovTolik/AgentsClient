@@ -234,8 +234,11 @@ fun ChatScreen(
             else -> false
         }
     }
-    LaunchedEffect(rows.size, lastRowIsMessage) {
-        if (listItems.isNotEmpty() && lastRowIsMessage) {
+    // Условие «дописать вниз»: новая строка — сообщение ИЛИ пользователь уже у дна
+    // (ревью правок, N-P1): иначе pill'ы (handoff/system) у дна оставляли новую строку
+    // за пределами экрана — tailLen для не-сообщений не меняется и доводка не срабатывает.
+    LaunchedEffect(rows.size) {
+        if (listItems.isNotEmpty() && (lastRowIsMessage || isNearBottom)) {
             listState.animateScrollToItem(listItems.lastIndex)
         }
     }

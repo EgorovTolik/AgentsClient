@@ -392,7 +392,7 @@ class AppStateStore(
     private fun onContexts(m: ServerMsg.ContextsMsg) {
         _contexts.value = m.contexts
         recoveryRepo.initFromContexts(m.contexts)
-        plansRepo.initFromContexts(m.contexts)
+        plansRepo.initFromContexts(m.contexts, _activeCtxId.value)
         // Автозагрузка самого свежего чата при первом подключении (reduce по lastMessageAt ?? 0).
         if (_activeCtxId.value == null && m.contexts.isNotEmpty()) {
             val latest = m.contexts.reduce { a, b ->

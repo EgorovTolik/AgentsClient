@@ -297,16 +297,18 @@ fun SkillsScreen(
         deleting = false
     }
 
+    // БЕЗ внутреннего guard'а: единственная точка guard'а — call-site'ы (wide onNew /
+    // narrow onNew), иначе при dirty-форме диалог «Несохранённые изменения» всплывал
+    // дважды (ревью правок, F-1). В narrow-ветке mobileShowList=false должен исполняться
+    // СРАЗУ (до подтверждения), а не после отложенного createNew.
     fun createNew() {
-        guard {
-            val fresh = SkillFormState.fresh()
-            original = fresh
-            form = fresh
-            isNew = true
-            selectedId = null
-            filesCount = 0
-            loadError = null
-        }
+        val fresh = SkillFormState.fresh()
+        original = fresh
+        form = fresh
+        isNew = true
+        selectedId = null
+        filesCount = 0
+        loadError = null
     }
 
     // Системные навыки (имя с префиксом skill-) нельзя удалять (web isSystemSkill) — проверка до диалога.
