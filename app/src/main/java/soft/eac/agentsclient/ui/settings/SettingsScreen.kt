@@ -250,7 +250,23 @@ fun SettingsScreen(
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
             when {
-                frm == null && loadError != null -> LoadErrorPane(loadError!!) { retryTick++ }
+                frm == null && loadError != null -> Column(Modifier.fillMaxSize()) {
+                    // Ошибка загрузки вытесняла секцию «Подключение» — logout становился
+                    // недостижим ровно в сценарии «сервер пропал» (ревью 19 дек, B-M2).
+                    // Теперь кнопка «Выйти» есть и здесь.
+                    Box(Modifier.weight(1f)) { LoadErrorPane(loadError!!) { retryTick++ } }
+                    OutlinedButton(
+                        onClick = { guard { showLogoutConfirm = true } },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 24.dp),
+                    ) {
+                        Icon(Icons.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Выйти из подключения")
+                    }
+                }
                 frm == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
