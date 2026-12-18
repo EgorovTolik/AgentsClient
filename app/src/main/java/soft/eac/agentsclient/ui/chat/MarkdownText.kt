@@ -30,7 +30,14 @@ import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.ImageData
 import com.mikepenz.markdown.model.ImageTransformer
-import com.mikepenz.markdown.model.rememberMarkdownState
+import com.mikepenz.markdown.model.ReferenceLinkHandlerImpl
+import com.mikepenz.markdown.model.State
+import com.mikepenz.markdown.utils.getUnescapedTextInNode
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
+import org.intellij.markdown.parser.MarkdownParser
+import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.ast.findChildOfType
 import soft.eac.agentsclient.ui.chat.rows.resolveRelativeMarkdownLinks
 
 /**
@@ -49,8 +56,15 @@ val LocalServerBaseUrl = staticCompositionLocalOf { "" }
  * вместо пустого места при ошибке загрузки.
  *
  * Стриминг: вызывающая сторона передаёт plain Text во время стрима; markdown-рендер
- * только для завершённых сообщений (решение принято в ТЗ). rememberMarkdownState с
- * retainState = true — предыдущий контент виден пока парсится новый (нет мигания).
+ * только для завершённых сообщений (решение принято в ТЗ).
+ *
+ * Парсинг — СИНХРОННЫЙ с LRU-кэшем (фидбек владельца 19 дек): библиотечный
+ * rememberMarkdownState парсит на Dispatchers.Default через LaunchedEffect, поэтому
+ * каждая строка, которая возвращается в композицию LazyColumn (быстрый скролл
+ * истории), сначала рендерилась пустой и «доедала» после прихода AST — задержка
+ * и пересчёт раскладок. Пузыри чата малы (~несколько КБ), синхронный парсинг в
+ * composition дешевле асинхронного «мигания»; повторные входы в строку истерию
+ * кэша [parsedMarkdownCache] — без парсинга вовсе.
  */
 @Composable
 fun MarkdownText(
@@ -60,7 +74,7 @@ fun MarkdownText(
     val base = LocalServerBaseUrl.current
     val resolved = remember(text, base) { resolveRelativeMarkdownLinks(text, base) }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val state = rememberMarkdownState(resolved, retainState = true)
+    val state = remember(resolved) { parsedMarkdownCache.getOrParse(resolved) }
     Markdown(
         state,
         colors = markdownColor(
@@ -72,6 +86,77 @@ fun MarkdownText(
         typography = chatTypography(),
         modifier = modifier,
     )
+}
+
+/**
+ * LRU-кэш синхронно распарсенных markdown-состояний (ключ — резолвнутый текст).
+ * Пузыри чата малы, поэтому парсинг выполняется в composition (главный поток);
+ * кэш убирает повторные парсинги при скролле туда-обратно. Предел 96 записей
+ * (~AST от пары десятков сообщений) ограничивает память.
+ */
+private object parsedMarkdownCache {
+    private const val MAX_ENTRIES = 96
+
+    private val parser = MarkdownParser(GFMFlavourDescriptor())
+
+    // accessOrder=true + removeEldestEntry — классический LRU на synchronized LinkedHashMap
+    // (доступ только из composition'а, лок — дешёвая страховка для стриминговых перерисовок).
+    private val map = object : LinkedHashMap<String, State>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, State>): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun getOrParse(text: String): State {
+        map[text]?.let { return it }
+        val state = try {
+            val node = parser.buildMarkdownTreeFromString(text)
+            val links = mutableMapOf<String, String?>()
+            collectLinkDefinitions(links, node, text)
+            val handler = ReferenceLinkHandlerImpl()
+            links.forEach { (label, destination) -> handler.store(label, destination) }
+            State.Success(node = node, content = text, linksLookedUp = true, referenceLinkHandler = handler)
+        } catch (t: Throwable) {
+            // Кэшируем и ошибки — повторный вход в строку не должен парсить заново.
+            State.Error(result = t)
+        }
+        map[text] = state
+        return state
+    }
+}
+
+/**
+ * Сборка ссылок из AST — зеркало internal lookupLinkDefinition библиотеки
+ * (LINK_DEFINITION / INLINE_LINK / AUTOLINK): [ReferenceLinkHandler] нужен
+ * рендеру reference-style ссылок и картинок `![alt][id]`.
+ */
+private fun collectLinkDefinitions(
+    store: MutableMap<String, String?>,
+    node: ASTNode,
+    content: CharSequence,
+) {
+    var linkOnly = false
+    val linkLabel = when (node.type) {
+        MarkdownElementTypes.LINK_DEFINITION ->
+            node.findChildOfType(MarkdownElementTypes.LINK_LABEL)?.getUnescapedTextInNode(content)
+        MarkdownElementTypes.INLINE_LINK ->
+            node.findChildOfType(MarkdownElementTypes.LINK_TEXT)?.getUnescapedTextInNode(content)
+        MarkdownElementTypes.AUTOLINK -> {
+            linkOnly = true
+            (node.children.firstOrNull { it.type.name == MarkdownElementTypes.AUTOLINK.name }
+                ?: node).getUnescapedTextInNode(content)
+        }
+        else -> null
+    }
+    if (linkLabel != null) {
+        val destination = if (linkOnly) {
+            linkLabel
+        } else {
+            node.findChildOfType(MarkdownElementTypes.LINK_DESTINATION)?.getUnescapedTextInNode(content)
+        }
+        store[linkLabel] = destination
+    }
+    node.children.forEach { collectLinkDefinitions(store, it, content) }
 }
 
 /**
