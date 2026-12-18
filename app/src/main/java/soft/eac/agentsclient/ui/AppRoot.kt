@@ -251,7 +251,8 @@ fun AppRoot(
                                     selected = currentRoute == tab.route,
                                     onClick = { selectTab(tab.route) },
                                     icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                    label = { Text(tab.label) },
+                                    // Подпись на шаг меньше дефолтной labelMedium (фидбек владельца 19 дек).
+                                    label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
                                 )
                             }
                         }
