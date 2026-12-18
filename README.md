@@ -1,7 +1,7 @@
 # AgentsClient
 
 Нативное Android-приложение — мобильный клиент мультимодальной агентной системы
-[**multiagents**](https://github.com/EgorovTolik) (сервер + веб-референс): чат с агентами,
+**multiagents** (сервер и веб — приватные; контракт описан в `mobile-api-guide.md`) — чат с агентами,
 планы, навыки, редактор агентов, обучение и разбор ошибок — в Material 3-дизайне под гайдлайны
 Google (bottom NavigationBar, light/dark темы, edge-to-edge).
 
