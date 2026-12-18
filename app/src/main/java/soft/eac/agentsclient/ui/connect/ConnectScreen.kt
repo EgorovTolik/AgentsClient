@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SmartToy
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -144,8 +145,7 @@ fun ConnectScreen(
                         val result = ServerCheck.check(url, tokenState.text.toString())
                         checking = false
                         if (result.ok) {
-                            onSaved(url.trim().trimEnd('/'), tokenState.text.toString().trim())
-                        } else {
+                            onSaved(url.trim().trimEnd('/'), tokenState.text.toString().trim())                        } else {
                             error = result.message
                         }
                     }
@@ -160,7 +160,15 @@ fun ConnectScreen(
                 Text(stringResource(R.string.connect_check))
             }
             OutlinedButton(
-                onClick = { onSaved(url.trim().trimEnd('/'), tokenState.text.toString().trim()) },
+                onClick = {
+                    // Тот же парсинг, что в ServerCheck: невалидный URL не сохраняем,
+                    // иначе упём при построении WS-клиента.
+                    if (url.trim().trimEnd('/').toHttpUrlOrNull() == null) {
+                        error = "Некорректный адрес — ожидается формат http://host[:port]"
+                    } else {
+                        onSaved(url.trim().trimEnd('/'), tokenState.text.toString().trim())
+                    }
+                },
                 enabled = !checking && url.isNotBlank(),
                 modifier = Modifier.weight(1f),
             ) {

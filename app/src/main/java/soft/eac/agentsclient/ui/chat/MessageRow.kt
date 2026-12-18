@@ -206,13 +206,21 @@ private fun ThinkingGroupBubble(row: ChatRow.ThinkingGroup, agentName: (String?)
 @Composable
 private fun SystemPillView(row: ChatRow.SystemPill, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
+    val isQuestion = row.parsed is ParsedSystemMessage.Question
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Center,
     ) {
+        // Вопросы — многоабзацные карточки: эллипс shape(50) срезал заголовок
+        // (фидбек владельца); радиусы как у бабла сообщения (R2 §C.2-3).
+        val pillShape = if (isQuestion) {
+            RoundedCornerShape(topStart = 2.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
+        } else {
+            RoundedCornerShape(50)
+        }
         Surface(
             color = scheme.surfaceVariant,
-            shape = RoundedCornerShape(50),
+            shape = pillShape,
             border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant),
         ) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {

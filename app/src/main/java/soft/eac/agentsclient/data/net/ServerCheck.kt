@@ -2,6 +2,7 @@ package soft.eac.agentsclient.data.net
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -34,7 +35,14 @@ object ServerCheck {
             if (url.isBlank()) {
                 return@withContext ServerCheckResult(false, "Не указан адрес сервера")
             }
-            val requestBuilder = Request.Builder().url("$url/api/config")
+            // Невалидный URL — до полей OkHttp не доходим: Builder.url(...) кидает
+            // IllegalArgumentException (крэш ConnectScreen), парсим заранее.
+            val apiUrl = "$url/api/config".toHttpUrlOrNull()
+                ?: return@withContext ServerCheckResult(
+                    false,
+                    "Некорректный адрес «$url» — ожидается формат http://host[:port]",
+                )
+            val requestBuilder = Request.Builder().url(apiUrl)
             if (token.isNotBlank()) requestBuilder.header("X-Token", token.trim())
             try {
                 client.newCall(requestBuilder.build()).execute().use { response ->

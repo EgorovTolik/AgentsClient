@@ -18,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.ViewModelStoreOwner
+import okhttp3.OkHttpClient
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import soft.eac.agentsclient.data.settings.AppSettingsRepository
@@ -33,11 +35,38 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        installCoilWithAuth()
         setContent {
             AgentsClientTheme {
                 RootApp(viewModelStoreOwner = this, settingsRepo = settingsRepo)
             }
         }
+    }
+
+    /**
+     * Coil-синглтон с OkHttp-интерцептором X-Token: картинки `/api/files?…` в markdown
+     * идут через REST под auth (mobile-api-guide §3), без заголовка сервер отвечает 401
+     * и на месте изображения оставалась пустота.
+     */
+    private fun installCoilWithAuth() {
+        val ok = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val t = soft.eac.agentsclient.data.net.AuthTokenHolder.token
+                val req = if (t.isNotBlank() && chain.request().header("X-Token") == null) {
+                    chain.request().newBuilder().header("X-Token", t).build()
+                } else {
+                    chain.request()
+                }
+                chain.proceed(req)
+            }
+            .build()
+        coil3.SingletonImageLoader.setUnsafe(
+            coil3.ImageLoader.Builder(this)
+                .components {
+                    add(OkHttpNetworkFetcherFactory(ok))
+                }
+                .build(),
+        )
     }
 }
 
@@ -53,6 +82,11 @@ fun RootApp(
     val settings by settingsRepo.settings.collectAsStateWithLifecycle(
         initialValue = null,
     )
+    // Токен для Coil-интерцептора (картинки /api/files под auth): обновляем на каждый
+    // срез настроек, включая bootstrap-ротацию.
+    LaunchedEffect(settings?.token) {
+        soft.eac.agentsclient.data.net.AuthTokenHolder.token = settings?.token.orEmpty()
+    }
     // Пока DataStore не прогрет — пустой экран (избегаем мигания ConnectScreen).
     if (settings == null) return
 
@@ -101,10 +135,16 @@ fun RootApp(
                 )
             }
 
-            else -> AppRoot(
-                viewModelStoreOwner = viewModelStoreOwner,
-                settingsRepo = settingsRepo,
-            )
+            else -> androidx.compose.runtime.CompositionLocalProvider(
+                // Базовый URL сервера для резолва относительных картинок в markdown
+                // (soft.eac.agentsclient.ui.chat.MarkdownText).
+                soft.eac.agentsclient.ui.chat.LocalServerBaseUrl provides settings!!.serverUrl,
+            ) {
+                AppRoot(
+                    viewModelStoreOwner = viewModelStoreOwner,
+                    settingsRepo = settingsRepo,
+                )
+            }
         }
     }
 }
