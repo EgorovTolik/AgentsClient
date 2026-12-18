@@ -61,6 +61,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.SnackbarDuration
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -161,6 +162,9 @@ fun ChatScreen(
     var showRecoveryHistory by remember { mutableStateOf(false) }
     // Модалка редактора плана (assist-chip плана в топбаре; PlanEditorModal.tsx).
     var showPlanEditor by remember { mutableStateOf(false) }
+    // URL картинки для детального просмотра поверх чата (ImageViewer — lightbox;
+    // открывает тап по инлайн-картинке через LocalChatImageTap).
+    var viewerUrl by remember { mutableStateOf<String?>(null) }
 
     val nameOf: (String?) -> String = { id ->
         agents.firstOrNull { it.id == id }?.name ?: (id ?: "—")
@@ -250,6 +254,10 @@ fun ChatScreen(
     fun toast(message: String) {
         listScope.launch { snackbarHostState.showSnackbar(message) }
     }
+
+    // Тап по картинке в markdown-пузырях → детальный просмотр (MarkdownText-трансформер
+    // читает этот local и вешает clickable на ImageData.modifier).
+    CompositionLocalProvider(LocalChatImageTap provides { url -> viewerUrl = url }) {
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -470,6 +478,11 @@ fun ChatScreen(
             }
         }
     }
+    } // CompositionLocalProvider(LocalChatImageTap)
+
+    // Детальный просмотр изображения поверх чата (фидбек владельца 19 дек; web-аналог —
+    // lightbox в App.tsx): отдельный контейнер поверх, зум/панорама жестами.
+    viewerUrl?.let { url -> ImageViewer(url = url, onClose = { viewerUrl = null }) }
 
     // Модалка истории восстановлений цепочки (клик по Restore-бейджу; RecoveryHistoryModal.tsx).
     if (showRecoveryHistory && activeCtxId != null) {

@@ -110,7 +110,12 @@ private object ServerImageTransformer : ImageTransformer {
         val scheme = MaterialTheme.colorScheme
         return when (state) {
             is AsyncImagePainter.State.Success ->
-                ImageData(painter = painter, contentDescription = "Изображение")
+                ImageData(
+                    painter = painter,
+                    // Тап по картинке → детальный просмотр (фидбек владельца 19 дек).
+                    modifier = imageClickModifier(link),
+                    contentDescription = "Изображение",
+                )
             else ->
                 ImageData(
                     painter = PlaceholderPainter(
