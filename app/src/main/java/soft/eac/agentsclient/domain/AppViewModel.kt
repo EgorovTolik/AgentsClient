@@ -16,6 +16,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import soft.eac.agentsclient.data.model.AgentDetail
 import soft.eac.agentsclient.data.model.CliMsg
+import soft.eac.agentsclient.data.model.CreateSkillBody
+import soft.eac.agentsclient.data.model.SkillBody
+import soft.eac.agentsclient.data.model.SkillDetail
+import soft.eac.agentsclient.data.model.SkillInfo
 import soft.eac.agentsclient.data.model.Plan
 import soft.eac.agentsclient.data.model.StepStatus
 import soft.eac.agentsclient.data.model.ToolGroupsResponse
@@ -287,6 +291,43 @@ class AppViewModel(
      */
     suspend fun saveAgentPatch(id: String, patch: JsonObject) {
         api.updateAgentRaw(id, patch)
+    }
+
+    // ---------- Навыки (WP-4.2) ----------
+
+    /** Список навыков (GET /api/skills). Экран держит локальную копию: store.skills обновляется WS-событием skills сервера. */
+    suspend fun refreshSkills(): List<SkillInfo> = api.skills()
+
+    /** Детали навыка (GET /api/skills/:id/detail). */
+    suspend fun skillDetail(id: String): SkillDetail = api.skillDetail(id)
+
+    /** POST /api/skills — создать навык (web SkillsPage save: isNew → POST с полным телом). */
+    suspend fun createSkill(body: CreateSkillBody): SkillDetail = api.createSkill(body)
+
+    /** PUT /api/skills/:id — обновить навык (merge-семантика сервера; files опускаются — файлы сохраняются на диске). */
+    suspend fun updateSkill(id: String, body: SkillBody): SkillDetail = api.updateSkill(id, body)
+
+    /** DELETE /api/skills/:id. Успех подтверждается серверным WS-событием skills → store.skills. */
+    suspend fun deleteSkill(id: String) {
+        api.deleteSkill(id)
+    }
+
+    /**
+     * Применить навыки к активному контексту (web App.tsx applySkills → WS apply_skills).
+     * Пустой выбор и отсутствие активного контекста — no-op (без send).
+     * Обработка результата как в [sendText]: offline — тост «в очереди» (сообщение уйдёт через outbox),
+     * evictedOlder — инфо-тост об удалении самого старого сообщения.
+     *
+     * @return true — сообщение dispatched (состояние композера можно сбрасывать); false — no-op.
+     */
+    fun applySkills(ids: List<String>): Boolean {
+        val ctxId = store.activeCtxId.value ?: return false
+        if (ids.isEmpty()) return false
+        val result = ws.send(CliMsg.ApplySkills(ctxId = ctxId, skills = ids))
+        // offline-guard в вебе только тостит (WP-R2b/D1): сообщение идёт в outbox и уйдёт при реконнекте.
+        if (!result.delivered && !result.evictedOlder) _notices.tryEmit(NOTICE_OFFLINE_QUEUED)
+        if (result.evictedOlder) _notices.tryEmit(NOTICE_OUTBOX_EVICTED)
+        return true
     }
 
     /** Перечитать размеры контекстов (заготовка для drawer; ошибки — тосты в волне 2). */

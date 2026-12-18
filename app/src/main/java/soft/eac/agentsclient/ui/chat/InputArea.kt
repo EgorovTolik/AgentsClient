@@ -56,7 +56,9 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import soft.eac.agentsclient.data.model.SkillInfo
 import soft.eac.agentsclient.domain.Attachment
+import soft.eac.agentsclient.ui.skills.SkillPicker
 
 // ============ Чтение URI → Attachment (общий хелпер пикеров и paste) ============
 
@@ -121,6 +123,11 @@ fun InputArea(
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
     placeholder: String = "Сообщение…",
+    skills: List<SkillInfo> = emptyList(),
+    appliedSkills: List<String> = emptyList(),
+    selectedSkillIds: Set<String> = emptySet(),
+    onToggleSkill: (String) -> Unit = {},
+    onRemoveSkill: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -163,6 +170,18 @@ fun InputArea(
     val canSend = enabled && !sentPending && (input.isNotBlank() || attachments.isNotEmpty())
 
     Column(modifier.fillMaxWidth()) {
+        // Чипы выбранных навыков над полем ввода (WP-4.2; web SkillPicker — выбор применяется при отправке).
+        if (selectedSkillIds.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                skills.filter { it.id in selectedSkillIds }.forEach { skill ->
+                    SkillChip(skill = skill, onRemove = { onRemoveSkill(skill.id) })
+                }
+            }
+        }
+
         // Превью-чипы вложений над полем (web: attachedFiles block).
         if (attachments.isNotEmpty()) {
             FlowRow(
@@ -190,6 +209,13 @@ fun InputArea(
             IconButton(onClick = ::pasteFromClipboard, enabled = enabled) {
                 Text("📋", fontSize = 18.sp)
             }
+            SkillPicker(
+                skills = skills,
+                appliedSkills = appliedSkills,
+                selectedIds = selectedSkillIds,
+                onToggle = onToggleSkill,
+                enabled = enabled,
+            )
 
             // Авто-раскрытие: MultiLine(2..8 строк) растёт с контентом и скроллит внутренне;
             // heightIn 56..192dp — страховка границ (≈ min 3.5rem / max 12rem из веба).
@@ -302,6 +328,37 @@ private fun AttachmentChip(
         ) {
             IconButton(onClick = onRemove, modifier = Modifier.size(20.dp)) {
                 Text("✕", color = Color.White, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+/** Чип выбранного навыка над полем ввода: имя + крестиком удаления из выбора (WP-4.2). */
+@Composable
+private fun SkillChip(
+    skill: SkillInfo,
+    onRemove: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .heightIn(min = 24.dp)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "🧩 ${skill.name}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            IconButton(onClick = onRemove, modifier = Modifier.size(20.dp)) {
+                Text("✕", fontSize = 11.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
     }

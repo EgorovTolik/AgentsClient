@@ -49,6 +49,7 @@ import soft.eac.agentsclient.ui.chat.ChatScreen
 import soft.eac.agentsclient.ui.chat.SidebarContent
 import soft.eac.agentsclient.ui.agents.AgentsScreen
 import soft.eac.agentsclient.ui.nav.Routes
+import soft.eac.agentsclient.ui.skills.SkillsScreen
 
 /**
  * Корень приложения после подключения к серверу: NavHost (chat + заглушки экранов фаз 3–5),
@@ -124,7 +125,12 @@ fun AppRoot(
                         onBack = { navController.popBackStack() },
                     )
                 }
-                composable(Routes.SKILLS) { ScreenStub("Навыки") }
+                composable(Routes.SKILLS) {
+                    SkillsScreen(
+                        viewModel = viewModel,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
                 composable(Routes.SETTINGS) { ScreenStub("Настройки") }
             }
         }

@@ -85,12 +85,12 @@ class MultiagentsApi(private val rest: RestClient) {
 
     suspend fun skillDetail(id: String): SkillDetail = getDecoded("/api/skills/${enc(id)}/detail")
 
-    suspend fun createSkill(body: CreateSkillBody) {
-        rest.postJson("/api/skills", encode(body))
-    }
+    suspend fun createSkill(body: CreateSkillBody): SkillDetail =
+        postDecoded("/api/skills", encode(body))
 
-    suspend fun updateSkill(id: String, body: SkillBody) {
-        rest.putJson("/api/skills/${enc(id)}", encode(body))
+    suspend fun updateSkill(id: String, body: SkillBody): SkillDetail {
+        val text = rest.putJson("/api/skills/${enc(id)}", encode(body))
+        return ServerJson.decodeFromString(text)
     }
 
     suspend fun deleteSkill(id: String) {
