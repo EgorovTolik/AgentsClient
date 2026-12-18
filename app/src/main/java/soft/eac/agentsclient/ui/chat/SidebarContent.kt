@@ -210,6 +210,10 @@ fun SidebarContent(
             Spacer(Modifier.height(12.dp))
             SidebarNavButton(icon = "🤖", label = "Редактор агентов", onClick = { onNavigate(Routes.AGENTS) })
             Spacer(Modifier.height(8.dp))
+            // Обучение (WP-6.1): в web-сайдбаре прямой ссылки на #/training нет — вход шёл из
+            // редактора агентов; на Android добавлена явная кнопка навигации рядом.
+            SidebarNavButton(icon = "🎓", label = "Обучение", onClick = { onNavigate(Routes.TRAINING) })
+            Spacer(Modifier.height(8.dp))
             SidebarNavButton(icon = "⚡", label = "Навыки", onClick = { onNavigate(Routes.SKILLS) })
             Spacer(Modifier.height(8.dp))
             SidebarNavButton(icon = "⚙️", label = "Настройки", onClick = { onNavigate(Routes.SETTINGS) })

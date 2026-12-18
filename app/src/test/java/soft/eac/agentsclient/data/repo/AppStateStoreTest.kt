@@ -292,15 +292,33 @@ class AppStateStoreTest {
 
     @Test
     fun `no-op типы не роняют диспетчер и не мутируют состояние`() = runBlocking {
-        // queued / ask_user / system_notice / image / training_session_reopened / agent_wait_cancelled
+        // queued / ask_user / system_notice / image / agent_wait_cancelled
         store.onWsMessage(ServerMsg.QueuedMsg("c1", 1))
         store.onWsMessage(ServerMsg.AskUserMsg("c1", "a1", "вопрос?"))
         store.onWsMessage(ServerMsg.SystemNoticeMsg("text"))
         store.onWsMessage(ServerMsg.ImageMsg("c1", "f.png", "url"))
-        store.onWsMessage(ServerMsg.TrainingSessionReopenedMsg("s1"))
         store.onWsMessage(ServerMsg.AgentWaitCancelledMsg("c1", "a1"))
         assertTrue(store.contexts.value.isEmpty())
         assertNull(store.activeCtxId.value)
+    }
+
+    // ---------- training_session_reopened (WP-6.1) ----------
+
+    @Test
+    fun `training_session_reopened эмитит sessionId в flow и не трогает контексты`() = runBlocking {
+        val got = mutableListOf<String>()
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { store.trainingReopened.collect { got += it } }
+
+        // Контекст-чат загружен; reopened-событие не должно его менять (веб-семантика:
+        // LearningPage.tsx делает только loadSessions — перезагрузку списка сессий обучения).
+        store.onWsMessage(ServerMsg.ContextsMsg(listOf(ctx("c1"))))
+        store.onWsMessage(loadedContext(ctx("c1")))
+        store.onWsMessage(ServerMsg.TrainingSessionReopenedMsg("s1"))
+        awaitUntil { got.isNotEmpty() }
+        assertEquals(listOf("s1"), got)
+        assertEquals(listOf("c1"), store.contexts.value.map { it.id })
+        assertEquals("c1", store.activeCtxId.value)
+        job.cancel()
     }
 
     private suspend fun awaitUntil(cond: () -> Boolean) {

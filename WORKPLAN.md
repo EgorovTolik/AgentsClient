@@ -233,9 +233,15 @@ bottom-right на уровне AppRoot: стек карточек rose-рамк�
 
 ## Фаза 6. Обучение и ошибки (позже, по готовности)
 
-### WP-6.1. Learning (LearningPage) — `pending`
-- Роут `#/training/:agentId[/:sessionId]`; CRUD сессий обучения (GET/POST/PUT rename/DELETE,
-  POST complete); группы по дням; переиспользовать ChatSurface+InputArea; WS training_session_reopened.
+### WP-6.1. Learning (LearningPage) — `done` (шаг A фазы 6)
+_Итог:_ `ui/learning/{LearningScreen,LearningDetailScreen,LearningSessionUtils}.kt` —
+маршруты training/training/{agentId}/{sessionId?}; CRUD сессий (create/rename/complete/delete,
+меню), выбор агента, группы по дням; детальный экран — упрощённый чат сессии (buildChatRows+
+MessageRow+InputArea поверх общего стора, load_context по WS; prev-контекст восстанавливается
+при выходе). `training_session_reopened` подънят из no-op → SharedFlow sessionId (перечитывание
+списка = веб-loadSessions). Контракт: сервер WsMsgTrainingSessionReopened {sessionId} (сверено
+с ws-types.ts:180); web api.ts без поля — расхождение на стороне веба (задокументировано).
+Тесты +14. Отчёт: flow-ai/results-wp-6.1-learning.md.
 
 ### WP-6.2. Mistakes (MistakesPage) — `pending`
 - Роут `#/mistakes/:ctxId`: слева read-only история анализируемого контекста (SimpleChat),

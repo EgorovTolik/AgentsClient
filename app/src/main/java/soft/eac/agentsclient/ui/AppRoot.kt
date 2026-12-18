@@ -58,6 +58,8 @@ import soft.eac.agentsclient.domain.WsClientBridge
 import soft.eac.agentsclient.ui.chat.ChatScreen
 import soft.eac.agentsclient.ui.chat.SidebarContent
 import soft.eac.agentsclient.ui.agents.AgentsScreen
+import soft.eac.agentsclient.ui.learning.LearningDetailScreen
+import soft.eac.agentsclient.ui.learning.LearningScreen
 import soft.eac.agentsclient.ui.nav.Routes
 import soft.eac.agentsclient.ui.settings.SettingsScreen
 import soft.eac.agentsclient.ui.skills.SkillsScreen
@@ -164,6 +166,34 @@ fun AppRoot(
                     composable(Routes.SETTINGS) {
                         SettingsScreen(
                             viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    // ---------- Обучение (WP-6.1; web #/training/:agentId/:sessionId) ----------
+                    composable(Routes.TRAINING) {
+                        LearningScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.TRAINING_AGENT) { entry ->
+                        val agentId = entry.arguments?.getString(Routes.ARG_AGENT_ID).orEmpty()
+                        LearningScreen(
+                            viewModel = viewModel,
+                            initialAgentId = agentId,
+                            onOpenSession = { sessionId ->
+                                navController.navigate(Routes.trainingDetail(agentId, sessionId))
+                            },
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.TRAINING_DETAIL) { entry ->
+                        val agentId = entry.arguments?.getString(Routes.ARG_AGENT_ID).orEmpty()
+                        val sessionId = entry.arguments?.getString(Routes.ARG_SESSION_ID).orEmpty()
+                        LearningDetailScreen(
+                            viewModel = viewModel,
+                            agentId = agentId,
+                            sessionId = sessionId,
                             onBack = { navController.popBackStack() },
                         )
                     }

@@ -166,6 +166,13 @@ class AppStateStore(
     /** Уведомления агента/системы → тосты (web: notify sticky/non-sticky). */
     val notifications: SharedFlow<AppNotification> = _notifications.asSharedFlow()
 
+    private val _trainingReopened = MutableSharedFlow<String>(
+        replay = 0, extraBufferCapacity = 8, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
+
+    /** training_session_reopened → sessionId (web LearningPage.tsx: перезагрузка списка сессий). */
+    val trainingReopened: SharedFlow<String> = _trainingReopened.asSharedFlow()
+
     private val _messageReceipts = MutableSharedFlow<Unit>(
         replay = 0, extraBufferCapacity = 8, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
     )
@@ -319,9 +326,12 @@ class AppStateStore(
         // useServerMessages.ts: archive_status — статус + sticky-тост «Архив готов»/ошибка.
         put(ServerMsg.ArchiveStatusMsg::class, typed<ServerMsg.ArchiveStatusMsg> { m -> onArchiveStatus(m) })
 
-        // useServerMessages.ts: training_session_reopened — обучающая сессия; фаза 6 (Learning).
-        put(ServerMsg.TrainingSessionReopenedMsg::class, typed<ServerMsg.TrainingSessionReopenedMsg> {
-            /* фаза 6 — Learning/Mistakes */
+        // LearningPage.tsx handleMsg: training_session_reopened — сервер авто-переоткрывает
+        // завершённую сессию при новом сообщении (index.ts message-handler), страница обучения
+        // перезагружает список сессий (loadSessions). Стор не хранит список сессий —
+        // эмитим sessionId в flow, экран обучения перечитывает список (WP-6.1).
+        put(ServerMsg.TrainingSessionReopenedMsg::class, typed<ServerMsg.TrainingSessionReopenedMsg> { m ->
+            _trainingReopened.tryEmit(m.sessionId)
         })
 
         // useServerMessages.ts: system_notice — в вебе таблица не обрабатывает; пока не показываем.

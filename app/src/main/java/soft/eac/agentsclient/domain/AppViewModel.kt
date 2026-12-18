@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import soft.eac.agentsclient.data.model.AgentDetail
@@ -27,6 +28,8 @@ import soft.eac.agentsclient.data.model.SessionsState
 import soft.eac.agentsclient.data.model.StepStatus
 import soft.eac.agentsclient.data.model.SystemConfig
 import soft.eac.agentsclient.data.model.ToolGroupsResponse
+import soft.eac.agentsclient.data.model.TrainingCreatedResponse
+import soft.eac.agentsclient.data.model.TrainingSessionDto
 import soft.eac.agentsclient.data.model.UpdateConfigBody
 import soft.eac.agentsclient.data.model.WsFile
 import soft.eac.agentsclient.data.net.MultiagentsApi
@@ -352,6 +355,73 @@ class AppViewModel(
         if (!result.delivered && !result.evictedOlder) _notices.tryEmit(NOTICE_OFFLINE_QUEUED)
         if (result.evictedOlder) _notices.tryEmit(NOTICE_OUTBOX_EVICTED)
         return true
+    }
+
+    // ---------- Обучение (WP-6.1; web LearningPage.tsx) ----------
+
+    private val _trainingSessions = MutableStateFlow<List<TrainingSessionDto>>(emptyList())
+
+    /** Список сессий обучения текущего агента (refreshTrainingSessions); свежие сверху (сервер). */
+    val trainingSessions: StateFlow<List<TrainingSessionDto>> = _trainingSessions.asStateFlow()
+
+    /** training_session_reopened → sessionId (экран обучения перечитывает список — как loadSessions в вебе). */
+    val trainingReopened: SharedFlow<String> get() = store.trainingReopened
+
+    /** Контекст, активный до входа в обучающую сессию (восстановление при выходе). */
+    private var prevCtxBeforeLearning: String? = null
+
+    /** GET /api/training/agents/:agentId/sessions — список сессий агента + кэш в VM. */
+    suspend fun refreshTrainingSessions(agentId: String): List<TrainingSessionDto> {
+        val list = api.trainingSessionsForAgent(agentId)
+        _trainingSessions.value = list
+        return list
+    }
+
+    /** POST /api/training/sessions/:agentId — новая сессия; переход на детальный экран — в UI. */
+    suspend fun createTrainingSession(agentId: String): TrainingCreatedResponse =
+        api.createTrainingSession(agentId)
+
+    /**
+     * POST .../complete + локальный патч completed=true (веб перезагружает список через
+     * loadSessions — здесь детерминированный локальный патч, результат тот же).
+     */
+    suspend fun completeTrainingSession(id: String) {
+        api.completeTrainingSession(id)
+        _trainingSessions.update { list -> list.map { if (it.id == id) it.copy(completed = true) else it } }
+    }
+
+    /** PUT .../rename + локальный патч имени (веб — loadSessions после REST). */
+    suspend fun renameTrainingSession(id: String, name: String) {
+        val trimmed = name.trim()
+        api.renameTrainingSession(id, trimmed)
+        _trainingSessions.update { list -> list.map { if (it.id == id) it.copy(name = trimmed) else it } }
+    }
+
+    /** DELETE .../:sessionId + локальное удаление из списка. */
+    suspend fun deleteTrainingSession(id: String) {
+        api.deleteTrainingSession(id)
+        _trainingSessions.update { list -> list.filter { it.id != id } }
+    }
+
+    /**
+     * Вход в детальный экран сессии обучения: WS load_context(sessionId) делает её
+     * активным контекстом стора (история + стрим delta идут через общий стор — как в
+     * LearningPage.tsx через api.send({type:"load_context"})); предыдущий активный
+     * контекст запоминается для восстановления при выходе ([closeLearningSession]).
+     */
+    fun openLearningSession(sessionId: String) {
+        val current = store.activeCtxId.value
+        if (current != sessionId && prevCtxBeforeLearning == null) {
+            prevCtxBeforeLearning = current
+        }
+        ws.send(CliMsg.LoadContext(sessionId))
+    }
+
+    /** Выход с детального экрана: восстановить главный чат повторным load_context (идемпотентно). */
+    fun closeLearningSession() {
+        val prev = prevCtxBeforeLearning ?: return
+        prevCtxBeforeLearning = null
+        ws.send(CliMsg.LoadContext(prev))
     }
 
     /** Перечитать размеры контекстов (заготовка для drawer; ошибки — тосты в волне 2). */
