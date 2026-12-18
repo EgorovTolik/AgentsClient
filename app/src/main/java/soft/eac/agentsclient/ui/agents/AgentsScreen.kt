@@ -108,6 +108,11 @@ fun AgentsScreen(
     LaunchedEffect(Unit) { viewModel.ensureTools() }
     val tools by viewModel.tools.collectAsStateWithLifecycle()
 
+    // ---------- Узкий экран: список / fullscreen-форма ----------
+    // Состояние поднято в тело экрана, чтобы единая шапка знала, что показано
+    // (список → «Редактор агентов»; detail → имя агента) и куда ведёт стрелка-back.
+    var mobileShowList by rememberSaveable { mutableStateOf(true) }
+
     // ---------- Save + dirty-guard ----------
 
     val orig = original
@@ -149,15 +154,36 @@ fun AgentsScreen(
 
     BackHandler { guard(onBack) }
 
+    // Контейнер с constraint-шириной поднимает «wide» до шапки (title/navigate по режиму).
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val wide = maxWidth >= 720.dp
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
+            // На узком экране с открытым detail шапка показывает имя агента, а стрелка-back
+            // возвращает к списку (зеркало web drawer-кнопки «Агенты»); иначе — экран и onBack.
+            val narrowDetail = !wide && frm != null && !mobileShowList
             TopAppBar(
-                title = { Text("Редактор агентов", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    Text(
+                        text = if (narrowDetail) {
+                            frm.name.ifBlank { frm.id }.ifBlank { "Агент" }
+                        } else {
+                            "Редактор агентов"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = { guard(onBack) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                    IconButton(onClick = {
+                        if (narrowDetail) mobileShowList = true else guard(onBack)
+                    }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = if (narrowDetail) "Назад к списку агентов" else "Назад",
+                        )
                     }
                 },
                 actions = {
@@ -170,13 +196,7 @@ fun AgentsScreen(
             )
         },
     ) { innerPadding ->
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-        ) {
-            val wide = maxWidth >= 720.dp
-            // Узкий экран: список / fullscreen-форма; возврат к списку — стрелка-back + BackHandler.
-            var mobileShowList by rememberSaveable { mutableStateOf(true) }
-
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             when {
                 wide -> Row(Modifier.fillMaxSize()) {
                     AgentListPane(
@@ -218,22 +238,6 @@ fun AgentsScreen(
                 else -> Column(Modifier.fillMaxSize()) {
                     // Системный back при открытом detail возвращает к списку (perennial back-паттерн).
                     BackHandler(enabled = !mobileShowList) { mobileShowList = true }
-                    // В форме на узком экране — строка «← Агенты» (web drawer-кнопка списка).
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { mobileShowList = true }) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Назад к списку агентов",
-                            )
-                        }
-                        Text("Агенты", style = MaterialTheme.typography.titleMedium)
-                    }
                     AgentDetailPane(
                         form = frm,
                         original = orig,
@@ -251,6 +255,7 @@ fun AgentsScreen(
             }
         }
     }
+    } // BoxWithConstraints (constraint-ширина для шапки)
 
     // Диалог «Есть несохранённые изменения» (уход назад или смена агента при dirty).
     pendingAction?.let { action ->
