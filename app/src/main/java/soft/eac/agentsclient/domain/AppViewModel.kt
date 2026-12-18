@@ -85,6 +85,7 @@ class AppViewModel(
     val waitingAgents get() = store.waitingAgents
     val pendingHandoff get() = store.pendingHandoff
     val recoveryCounts get() = store.recoveryCounts
+    val recoveryHistories get() = store.recoveryHistories
     val plans get() = store.plans
     val archiveStatuses get() = store.archiveStatuses
     val errors get() = store.errors
@@ -200,6 +201,32 @@ class AppViewModel(
     /** Прервать текущий запуск активного контекста (CliMsg.Abort). */
     fun abortCurrentRun() {
         store.activeCtxId.value?.let { ws.send(CliMsg.Abort(it)) }
+    }
+
+    // ---------- Действия sidebar/drawer (WP-2.5) ----------
+
+    /**
+     * Создать новый чат (CliMsg.CreateContext; web Sidebar onCreateContext). Результат —
+     * context_created из WS: стор сам применит prepend + setActiveCtx, здесь ждать нечего.
+     */
+    fun createChat() {
+        ws.send(CliMsg.CreateContext())
+    }
+
+    /** Переименовать контекст (CliMsg.RenameContext); стор применит context_renamed из WS. */
+    fun renameContext(id: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isNotEmpty()) ws.send(CliMsg.RenameContext(ctxId = id, name = trimmed))
+    }
+
+    /** Удалить контекст (CliMsg.DeleteContext); стор применит context_deleted из WS. */
+    fun deleteContext(id: String) {
+        ws.send(CliMsg.DeleteContext(id))
+    }
+
+    /** Подготовить архив контекста (CliMsg.PrepareArchive; web App onPrepareArchive). */
+    fun prepareArchive(ctxId: String) {
+        ws.send(CliMsg.PrepareArchive(ctxId))
     }
 
     /** Отменить подтверждаемую передачу активного контекста (cancel_handoff). */

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -32,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -58,10 +62,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import soft.eac.agentsclient.data.model.Handoff
+import soft.eac.agentsclient.data.repo.DECISION_TEXTS
+import soft.eac.agentsclient.data.repo.RecoveryEntry
+import soft.eac.agentsclient.data.repo.RecoveryEventType
 import soft.eac.agentsclient.domain.AppViewModel
 import soft.eac.agentsclient.domain.Attachment
 import soft.eac.agentsclient.domain.SentState
@@ -72,14 +80,17 @@ import soft.eac.agentsclient.ui.theme.LocalSemanticColors
 /**
  * Экран чата: хедер с именем контекста и управлением запуском, список строк
  * ([buildChatRows] + MessageRow из ui/chat/MessageRow.kt, ⋮-меню в обёртке), панель [InputArea],
- * amber handoff-pending и sky chain_waiting баннеры, snackbar-тосты (composer/offline/errors).
- * Sidebar/drawer — волна 3.
+ * amber handoff-pending и sky chain_waiting баннеры, snackbar-тосты (composer/offline/errors/
+ * notifications), 🔄-бейдж → модалка истории восстановлений; ☰ открывает drawer
+ * (owner — [soft.eac.agentsclient.ui.AppRoot]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     viewModel: AppViewModel,
     modifier: Modifier = Modifier,
+    /** ☰ в топбаре: открыть navigation-drawer (владелец — AppRoot). */
+    onMenuClick: () -> Unit = {},
 ) {
     val activeCtx by viewModel.activeCtx.collectAsStateWithLifecycle()
     val activeCtxId by viewModel.activeCtxId.collectAsStateWithLifecycle()
@@ -89,6 +100,7 @@ fun ChatScreen(
     val waitingAgents by viewModel.waitingAgents.collectAsStateWithLifecycle()
     val pendingHandoff by viewModel.pendingHandoff.collectAsStateWithLifecycle()
     val recoveryCounts by viewModel.recoveryCounts.collectAsStateWithLifecycle()
+    val recoveryHistories by viewModel.recoveryHistories.collectAsStateWithLifecycle()
     val sentState by viewModel.sentState.collectAsStateWithLifecycle()
 
     val listState = rememberLazyListState()
@@ -102,6 +114,8 @@ fun ChatScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     // Индекс raw-сообщения для confirm-dialog truncate_history (null — диалог закрыт).
     var truncateTarget by remember { mutableStateOf<Int?>(null) }
+    // Модалка истории восстановлений цепочки (🔄-бейдж в топбаре).
+    var showRecoveryHistory by remember { mutableStateOf(false) }
 
     val nameOf: (String?) -> String = { id ->
         agents.firstOrNull { it.id == id }?.name ?: (id ?: "—")
@@ -110,11 +124,25 @@ fun ChatScreen(
     val recoveryCount = activeCtxId?.let { recoveryCounts[it] } ?: 0
     val chainWaitingAgentId = activeCtxId?.let { waitingAgents[it] }
 
-    // Тосты композера (offline/evictedOlder/watchdog) + ошибки WS → Snackbar.
+    // Тосты композера (offline/evictedOlder/watchdog) + ошибки WS + уведомления агента → Snackbar.
+    // Sticky-уведомления — без таймера, до тапа по «OK» (web notify(text, { sticky })).
     LaunchedEffect(Unit) {
         coroutineScope {
             launch { viewModel.notices.collect { snackbarHostState.showSnackbar(it) } }
             launch { viewModel.errors.collect { snackbarHostState.showSnackbar(it) } }
+            launch {
+                viewModel.notifications.collect { n ->
+                    if (n.sticky) {
+                        snackbarHostState.showSnackbar(
+                            message = n.text,
+                            actionLabel = "OK",
+                            duration = SnackbarDuration.Indefinite,
+                        )
+                    } else {
+                        snackbarHostState.showSnackbar(n.text)
+                    }
+                }
+            }
         }
     }
 
@@ -165,8 +193,8 @@ fun ChatScreen(
                     containerColor = MaterialTheme.colorScheme.surface,
                 ),
                 navigationIcon = {
-                    // ☰ — drawer/sidebar подключим в волне 3.
-                    IconButton(onClick = { /* TODO(wave 3): открыть drawer контекстов */ }) {
+                    // ☰ — navigation-drawer со списком контекстов (владелец — AppRoot).
+                    IconButton(onClick = onMenuClick) {
                         Text("☰", style = MaterialTheme.typography.titleMedium)
                     }
                 },
@@ -184,10 +212,13 @@ fun ChatScreen(
                 },
                 actions = {
                     if (recoveryCount > 0) {
+                        // 🔄-бейдж кликабелен → модалка истории восстановлений (RecoveryHistoryModal.tsx).
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.padding(end = 4.dp),
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .clickable { showRecoveryHistory = true },
                         ) {
                             Text(
                                 text = "🔄 $recoveryCount",
@@ -286,7 +317,10 @@ fun ChatScreen(
                     HandoffPendingBanner(
                         handoff = handoff,
                         nameOf = nameOf,
-                        onCancel = viewModel::cancelPendingHandoff,
+                        onCancel = {
+                            viewModel.cancelPendingHandoff()
+                            toast("Передача отменяется")
+                        },
                     )
                 }
                 chainWaitingAgentId?.let { agentId ->
@@ -294,6 +328,15 @@ fun ChatScreen(
                 }
             }
         }
+    }
+
+    // Модалка истории восстановлений цепочки (клик по 🔄-бейджу; RecoveryHistoryModal.tsx).
+    if (showRecoveryHistory && activeCtxId != null) {
+        RecoveryHistoryDialog(
+            entries = recoveryHistories[activeCtxId] ?: emptyList(),
+            nameOf = nameOf,
+            onDismiss = { showRecoveryHistory = false },
+        )
     }
 
     // Confirm-dialog «Удалить историю начиная с этого сообщения?» (web ChatComponent handleTruncate).
@@ -394,9 +437,78 @@ private fun HandoffPendingBanner(
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onCancel) {
-                Text("Отменить", color = LocalSemanticColors.current.warn)
+                Text("✕ Отменить", color = LocalSemanticColors.current.warn)
             }
         }
+    }
+}
+
+/**
+ * Модалка истории восстановлений цепочки (зеркало RecoveryHistoryModal.tsx, компактный
+ * список вместо таблицы): время + текст события по RecoveryEntry из RecoveryRepo.
+ */
+@Composable
+private fun RecoveryHistoryDialog(
+    entries: List<RecoveryEntry>,
+    nameOf: (String?) -> String,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("История восстановлений цепочки") },
+        text = {
+            if (entries.isEmpty()) {
+                Text(
+                    text = "Восстановлений не было",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Column(
+                    modifier = Modifier.height(360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    entries.forEach { entry ->
+                        Row(verticalAlignment = Alignment.Top) {
+                            Text(
+                                text = formatClock(entry.ts),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = recoveryEntryText(entry, nameOf),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Закрыть") }
+        },
+    )
+}
+
+/** Текст записи журнала восстановления (иконка + событие + детали; RecoveryHistoryModal.tsx). */
+private fun recoveryEntryText(entry: RecoveryEntry, nameOf: (String?) -> String): String = when (entry.event) {
+    RecoveryEventType.STARTED -> buildString {
+        append("⚠️ Восстановление #${entry.attempt ?: "?"}")
+        append(": цепочка прервалась (${nameOf(entry.brokenAgent)})")
+        if (entry.attempt != null && entry.maxAttempts != null) {
+            append(", попытка ${entry.attempt}/${entry.maxAttempts}")
+        }
+    }
+
+    RecoveryEventType.DECISION -> buildString {
+        append("🔄 Решение: ${entry.decision?.let { DECISION_TEXTS[it] } ?: entry.decision ?: "—"}")
+        entry.targetAgent?.let { append(" → ${nameOf(it)}") }
+    }
+
+    RecoveryEventType.COMPLETED -> if (entry.success == true) {
+        "✅ Восстановление завершено успешно"
+    } else {
+        "❌ Восстановление не удалось: ${entry.reason ?: "лимит исчерпан"}"
     }
 }
 

@@ -54,8 +54,9 @@ data class ArchiveStatus(
 
 /**
  * Человекочитаемые решения восстановления (зеркало useServerMessages.ts: DECISION_TEXTS).
+ * internal — переиспользуется recovery-модалкой в ui/chat (WP-2.5).
  */
-private val DECISION_TEXTS = mapOf(
+internal val DECISION_TEXTS = mapOf(
     "router_fallback" to "Маршрутизатор не принял решение — передача оркестратору",
     "auto_recover_incomplete" to "Задача не завершена — возврат агенту для продолжения",
     "route_to_router" to "Цепочка прервалась — разбор маршрута через chain-router",

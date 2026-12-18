@@ -165,22 +165,20 @@ BUILD SUCCESSFUL, **149/149 тестов**.
   «❓ <agent> задал вопрос пользователю: «…»», парсится parseSystemMessage; ответ обычным текстом.
 - Меню «⋮» на сообщениях: Копировать / Удалить историю с этой строки (WS truncate_history {ctxId, fromIndex}).
 
-### WP-2.4. Цепочка и управление запуском — `done` (каркас в волне 1; модалка recovery — задело)
-_Итог:_ amber handoff_pending-баннер, sky chain_waiting-баннер, emerald-пульс «<агент>
-работает…» + «■ Остановить» (abort) в топбаре — в ChatScreen; 🔄 recoveryCount-бейдж в топбаре.
-Отмена handoff (cancel_handoff из баннера/хедера) и **модалка истории recovery** — остались
-на доработку (волна 3 или бэклог фазы 2): бэкенд-события уже в сторе.
+### WP-2.4. Цепочка и управление запуском — `done` (волна 3)
+_Итог:_ amber handoff_pending-баннер + «✕ Отменить» (CliMsg.CancelHandoff + тост), sky
+chain_waiting-баннер, emerald-пульс «<агент> работает…» + «■ Остановить» (abort) в топбаре;
+🔄 recoveryCount-бейдж → модалка истории восстановлений (recoveryHistories из RecoveryRepo);
+agent_notification → sticky/non-sticky тосты. Тесты VM +5.
 
-### WP-2.5. Sidebar / Drawer контекстов — `pending`
-- Зеркало Sidebar.tsx: шапка «Multiagents» + ссылки Редактор агентов/Навыки/Настройки;
-  контексты сгруппированы по дням создания (fmtDay); строка: имя, точка-пульс активного
-  агента (agentColor), «N передач», время HH:MM, статус архива (spinner/⬇/⚠️).
-- Kebab-меню контекста: Скачать архив / Общий анализ (#/mistakes/:id) / Удалить (confirm);
-  inline-rename по двойному тапу; создание «Новый чат».
-- Footer: список агентов (цветной id-бейдж + имя). agent_notification → тосты (sticky-флаг) —
-  на уровне App, не WP-2.4.
-- Мобильный drawer ☰ + backdrop; автозагрузка самого свежего чата при первом подключении
-  (max lastMessageAt); размеры контекстов GET /api/context-sizes при открытии drawer.
+### WP-2.5. Sidebar / Drawer контекстов — `done` (волна 3)
+_Итог:_ `ui/chat/SidebarContent.kt` — зеркало Sidebar.tsx: шапка «Multiagents» + ссылки
+агенты/навыки/настройки, «+ Новый чат», группы по дням (fmtDay Сегодня/Вчера/DD.MM.YYYY +
+groupContextsByDay/formatBytes — чистые функции), строка: имя + пульс-точка agentColor +
+«N передач» + размер + время + статус архива (spinner/⬇/⚠️), kebab (архив/анализ-заглушка/
+удалить confirm), inline-rename по двойному тапу, footer агентов. AppRoot:
+ModalNavigationDrawer (swipe/scrim), ☰ открывает drawer. VM: createChat/renameContext/
+deleteContext/prepareArchive. Скачивание файла архива — фаза файлов. Тесты FormatDay 9.
 
 ## Фаза 3. Планы
 

@@ -1,17 +1,27 @@
 package soft.eac.agentsclient.ui
 
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -25,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import soft.eac.agentsclient.data.net.MultiagentsApi
 import soft.eac.agentsclient.data.net.RestClient
 import soft.eac.agentsclient.data.net.WsClient
@@ -35,12 +46,14 @@ import soft.eac.agentsclient.data.settings.AppSettingsRepository
 import soft.eac.agentsclient.domain.AppViewModel
 import soft.eac.agentsclient.domain.WsClientBridge
 import soft.eac.agentsclient.ui.chat.ChatScreen
+import soft.eac.agentsclient.ui.chat.SidebarContent
 import soft.eac.agentsclient.ui.nav.Routes
 
 /**
- * Корень приложения после подключения к серверу: NavHost (chat + заглушки экранов фаз 3–5)
- * и единый [AppViewModel] (фабрика собирает RestClient + MultiagentsApi + WsClient +
- * AppStateStore из настроек). Drawer/sidebar — волна 3.
+ * Корень приложения после подключения к серверу: NavHost (chat + заглушки экранов фаз 3–5),
+ * ModalNavigationDrawer со списком контекстов ([SidebarContent], ☰ в топбаре чата) и единый
+ * [AppViewModel] (фабрика собирает RestClient + MultiagentsApi + WsClient + AppStateStore
+ * из настроек).
  */
 @Composable
 fun AppRoot(
@@ -61,16 +74,53 @@ fun AppRoot(
     }
 
     val navController = rememberNavController()
-    Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = Routes.CHAT,
-            modifier = Modifier.padding(innerPadding),
-        ) {
-            composable(Routes.CHAT) { ChatScreen(viewModel = viewModel) }
-            composable(Routes.AGENTS) { ScreenStub("Агенты") }
-            composable(Routes.SKILLS) { ScreenStub("Навыки") }
-            composable(Routes.SETTINGS) { ScreenStub("Настройки") }
+    val uiScope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    // Тосты drawer'а (ссылка архива, заглушки экранов) — отдельный SnackbarHost уровня AppRoot.
+    val sidebarSnackHost = remember { SnackbarHostState() }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = true, // swipe-to-open
+        drawerContent = {
+            ModalDrawerSheet(modifier = Modifier.width(300.dp)) {
+                SidebarContent(
+                    viewModel = viewModel,
+                    onNavigate = { route ->
+                        navController.navigate(route)
+                        uiScope.launch { drawerState.close() }
+                    },
+                    onCloseDrawer = { uiScope.launch { drawerState.close() } },
+                    onToast = { msg -> uiScope.launch { sidebarSnackHost.showSnackbar(msg) } },
+                )
+            }
+        },
+    ) {
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            snackbarHost = { SnackbarHost(sidebarSnackHost) },
+        ) { innerPadding ->
+            // Открытие drawer'а — перечитать размеры контекстов для бейджей в строках.
+            LaunchedEffect(drawerState) {
+                snapshotFlow { drawerState.isOpen }.collect { open ->
+                    if (open) viewModel.refreshContextSizes()
+                }
+            }
+            NavHost(
+                navController = navController,
+                startDestination = Routes.CHAT,
+                modifier = Modifier.padding(innerPadding),
+            ) {
+                composable(Routes.CHAT) {
+                    ChatScreen(
+                        viewModel = viewModel,
+                        onMenuClick = { uiScope.launch { drawerState.open() } },
+                    )
+                }
+                composable(Routes.AGENTS) { ScreenStub("Агенты") }
+                composable(Routes.SKILLS) { ScreenStub("Навыки") }
+                composable(Routes.SETTINGS) { ScreenStub("Настройки") }
+            }
         }
     }
 }

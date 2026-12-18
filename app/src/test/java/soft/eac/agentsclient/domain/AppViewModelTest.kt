@@ -54,6 +54,40 @@ class AppViewModelTest {
         scope.cancel()
     }
 
+    // ---------- sidebar-действия (WP-2.5) ----------
+
+    @Test
+    fun `createChat отправляет create_context`() {
+        vm.createChat()
+        assertEquals(1, port.sent.filterIsInstance<CliMsg.CreateContext>().size)
+    }
+
+    @Test
+    fun `renameContext отправляет rename_context с тримом`() {
+        vm.renameContext("c1", "  Новое имя  ")
+        val msg = port.sent.filterIsInstance<CliMsg.RenameContext>().single()
+        assertEquals("c1", msg.ctxId)
+        assertEquals("Новое имя", msg.name)
+    }
+
+    @Test
+    fun `renameContext с пустым именем no-op`() {
+        vm.renameContext("c1", "   ")
+        assertTrue(port.sent.filterIsInstance<CliMsg.RenameContext>().isEmpty())
+    }
+
+    @Test
+    fun `deleteContext отправляет delete_context`() {
+        vm.deleteContext("c1")
+        assertEquals("c1", port.sent.filterIsInstance<CliMsg.DeleteContext>().single().ctxId)
+    }
+
+    @Test
+    fun `prepareArchive отправляет prepare_archive`() {
+        vm.prepareArchive("c1")
+        assertEquals("c1", port.sent.filterIsInstance<CliMsg.PrepareArchive>().single().ctxId)
+    }
+
     // ---------- фикстуры и хелперы ----------
 
     private val ctx = ContextMeta(id = "c1", name = "Ctx", createdAt = 0, activeAgentId = "a1")
