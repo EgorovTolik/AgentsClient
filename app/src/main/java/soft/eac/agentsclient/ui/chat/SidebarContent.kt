@@ -51,12 +51,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -219,6 +223,12 @@ fun SidebarContent(
 
     val groups = remember(contexts) { groupContextsByDay(contexts) }
 
+    // Pull-to-refresh списка контекстов: CliMsg.list_contexts → сервер шлёт полный `contexts`.
+    // Пока сервер не рассылает context_created другим сокетам (спека в
+    // docs/server-proposals/context-created-broadcast.md), это ручной способ синка.
+    val refreshScope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
+
     Column(modifier = modifier.fillMaxSize()) {
         // ---------- Шапка (навигация разделов переехала в bottom-бар — R1) ----------
         Column(Modifier.padding(16.dp)) {
@@ -266,7 +276,22 @@ fun SidebarContent(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             )
         } else {
-            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    if (!refreshing) {
+                        refreshing = true
+                        viewModel.refreshContexts()
+                        viewModel.refreshContextSizes()
+                        refreshScope.launch {
+                            delay(600)
+                            refreshing = false
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
                 groups.forEach { group ->
                     item(key = "day-${group.contexts.first().id}") {
                         Text(
@@ -309,6 +334,7 @@ fun SidebarContent(
                     }
                 }
             }
+            } // PullToRefreshBox
         }
 
         // ---------- Footer: агенты (сворачиваемый, collapsed по умолчанию) ----------

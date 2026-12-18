@@ -218,8 +218,13 @@ class AppStateStore(
         put(ServerMsg.ContextsMsg::class, typed<ServerMsg.ContextsMsg> { m -> onContexts(m) })
 
         // useServerMessages.ts: context_created — prepend + active + reset стримера.
+        // Prepend идемпотентен по id: если событие когда-нибудь начнёт приходить эхом
+        // (сервер шлёт create_context только создателю; см. docs/server-proposals/
+        // context-created-broadcast.md) — дубль в список не попадёт.
         put(ServerMsg.ContextCreatedMsg::class, typed<ServerMsg.ContextCreatedMsg> { m ->
-            _contexts.update { listOf(m.context) + it }
+            _contexts.update { cs ->
+                if (cs.any { it.id == m.context.id }) cs else listOf(m.context) + cs
+            }
             setActiveCtx(m.context)
             streamer.replaceMessages(emptyList())
             _appliedSkills.value = m.context.skills ?: emptyList()

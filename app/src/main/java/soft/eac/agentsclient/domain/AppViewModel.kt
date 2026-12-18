@@ -262,6 +262,16 @@ class AppViewModel(
         ws.send(CliMsg.CreateContext())
     }
 
+    /**
+     * Ручное обновление списка контекстов (pull-to-refresh в drawer): сервер ответит
+     * событием `contexts`, стор заменит список целиком. Для синка между клиентами,
+     * пока сервер не рассылает context_created другим сокетам (см.
+     * docs/server-proposals/context-created-broadcast.md).
+     */
+    fun refreshContexts() {
+        ws.send(CliMsg.ListContexts)
+    }
+
     /** Переименовать контекст (CliMsg.RenameContext); стор применит context_renamed из WS. */
     fun renameContext(id: String, name: String) {
         val trimmed = name.trim()
