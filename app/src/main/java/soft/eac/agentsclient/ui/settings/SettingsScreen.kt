@@ -65,7 +65,8 @@ import soft.eac.agentsclient.ui.theme.LocalSemanticColors
  *
  * Формат сохранения — dirty-diff ([buildUpdateConfigBody]): в PUT /api/config уходят только
  * изменённые поля; «***» без изменения пользователя не отправляется. Уход при dirty —
- * confirm-диалог (зеркало useDirtyFormGuard); ошибки → тосты.
+ * confirm-диалог (зеркало useDirtyFormGuard); ошибки → тосты. Тост успеха отличается, если
+ * менялись port/authToken (требуют перезапуска сервера).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -175,7 +176,8 @@ fun SettingsScreen(
                         original = cfg
                         form = SettingsFormData.fromConfig(cfg)
                     }
-                toast("Настройки сохранены")
+                // port/authToken применяются только после рестарта сервера (mobile-api-guide.md §3.4/§2.3).
+                toast(if (d.requiresRestart) "Настройки сохранены — сервер перезапускается…" else "Настройки сохранены")
             }
             .onFailure { toast(describeError(it)) }
         saving = false

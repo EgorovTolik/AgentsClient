@@ -232,6 +232,50 @@ class SettingsFormTest {
         assertNull(draft.body)
     }
 
+    // ---------- requiresRestart (port/authToken → рестарт сервера) ----------
+
+    @Test
+    fun `смена порта требует перезапуск`() {
+        val cfg = SystemConfig(port = 3000)
+        val draft = buildUpdateConfigBody(cfg, SettingsFormData.fromConfig(cfg).copy(portText = "4000"))
+        assertTrue(draft.requiresRestart)
+        assertEquals(4000, draft.body?.port)
+    }
+
+    @Test
+    fun `смена authToken требует перезапуск`() {
+        val cfg = SystemConfig(authToken = "***")
+        val form = SettingsFormData.fromConfig(cfg).copy(authToken = "brand-new-token-123456")
+        val draft = buildUpdateConfigBody(cfg, form)
+        assertTrue(draft.requiresRestart)
+        assertEquals("brand-new-token-123456", draft.body?.authToken)
+
+        // Очистка токена — тоже требует перезапуск (старый токен перестанет проходить).
+        val cleared = buildUpdateConfigBody(cfg, SettingsFormData.fromConfig(cfg).copy(authToken = ""))
+        assertTrue(cleared.requiresRestart)
+        assertEquals("", cleared.body?.authToken)
+    }
+
+    @Test
+    fun `без порта и токена рестарт не требуется`() {
+        val cfg = SystemConfig(model = "p/m", maxHandoffs = 5)
+        val form = SettingsFormData.fromConfig(cfg).copy(maxHandoffsText = "10")
+        val draft = buildUpdateConfigBody(cfg, form)
+        assertFalse(draft.requiresRestart)
+        assertEquals(10, draft.body?.maxHandoffs)
+        assertNull(draft.body?.port)
+        assertNull(draft.body?.authToken)
+    }
+
+    @Test
+    fun `без изменений — пустое тело (все поля null) и без перезапуска`() {
+        val cfg = SystemConfig(model = "p/m", port = 3000)
+        val draft = buildUpdateConfigBody(cfg, SettingsFormData.fromConfig(cfg))
+        assertNotNull(draft.body) // пустой body — как в существующем тесте «ничего не изменилось»
+        assertEquals(soft.eac.agentsclient.data.model.UpdateConfigBody(), draft.body)
+        assertFalse(draft.requiresRestart)
+    }
+
     @Test
     fun `парсеры чисел — граничные значения`() {
         assertEquals(1, parsePortText("1")!!)

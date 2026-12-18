@@ -170,6 +170,12 @@ fun areProvidersDirty(form: SettingsFormData, original: SystemConfig): Boolean {
 data class SettingsDraft(
     val body: UpdateConfigBody?,
     val errors: Map<String, String>,
+    /**
+     * Тело меняет port или authToken → серверу требуется перезапуск (mobile-api-guide.md §3.4/§2.3:
+     * ротация токена и смена порта применяются только после рестарта; config.ts сам не рестартует).
+     * Нет поля host в форме — «host» из спеки отсутствует в /api/config.
+     */
+    val requiresRestart: Boolean = false,
 )
 
 /**
@@ -227,5 +233,10 @@ fun buildUpdateConfigBody(original: SystemConfig, form: SettingsFormData): Setti
         body = body.copy(providers = map)
     }
 
-    return SettingsDraft(body = if (errors.isEmpty()) body else null, errors = errors)
+    val finalBody = if (errors.isEmpty()) body else null
+    return SettingsDraft(
+        body = finalBody,
+        errors = errors,
+        requiresRestart = finalBody?.let { it.port != null || it.authToken != null } == true,
+    )
 }
