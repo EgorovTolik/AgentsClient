@@ -2,6 +2,7 @@ package soft.eac.agentsclient.ui.chat
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -20,6 +21,7 @@ import coil3.request.ImageRequest
 import com.mikepenz.markdown.coil3.Coil3ImageTransformerImpl
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
+import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.ImageData
 import com.mikepenz.markdown.model.ImageTransformer
 import com.mikepenz.markdown.model.rememberMarkdownState
@@ -61,7 +63,27 @@ fun MarkdownText(
             darkTheme = dark,
         ),
         imageTransformer = ServerImageTransformer,
+        typography = chatTypography(),
         modifier = modifier,
+    )
+}
+
+/**
+ * Типографика чатовых пузырей: дефолт библиотеки вешает заголовки на M3 display-стили
+ * (h1=57sp, h2=45sp) — в узком пузыре это «очень большие» заголовки (фидбек владельца
+ * 19 дек). Масштабируем иерархию в 2× вниз до headline/title-диапазона: заголовки
+ * остаются заметнее bodyLarge, но не ломают верстку сообщения.
+ */
+@Composable
+private fun chatTypography(): com.mikepenz.markdown.model.MarkdownTypography {
+    val t = MaterialTheme.typography
+    return markdownTypography(
+        h1 = t.headlineMedium.copy(fontWeight = FontWeight.Bold),   // 28sp (было displayLarge 57)
+        h2 = t.headlineSmall.copy(fontWeight = FontWeight.Bold),    // 24sp (было displayMedium 45)
+        h3 = t.titleLarge.copy(fontWeight = FontWeight.Bold),       // 22sp (было displaySmall 36)
+        h4 = t.titleMedium.copy(fontWeight = FontWeight.SemiBold),  // 16sp (было headlineMedium 28)
+        h5 = t.titleSmall.copy(fontWeight = FontWeight.SemiBold),   // 14sp (было headlineSmall 24)
+        h6 = t.bodyLarge.copy(fontWeight = FontWeight.Bold),        // 16sp bold (было titleLarge 22)
     )
 }
 
