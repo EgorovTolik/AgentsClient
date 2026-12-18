@@ -270,6 +270,10 @@ fun SkillsScreen(
         if (dirty) pendingAction = action else action()
     }
 
+    // Узкий экран: список / fullscreen-форма. Состояние поднято в тело экрана, чтобы единая
+    // шапка знала, что показано, и куда ведёт стрелка-back (как в AgentsScreen).
+    var mobileShowList by rememberSaveable { mutableStateOf(true) }
+
     BackHandler { guard(onBack) }
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -315,15 +319,40 @@ fun SkillsScreen(
         showDeleteConfirm = true
     }
 
+    // Контейнер с constraint-шириной поднимает «wide» до шапки (title/navigate по режиму).
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val wide = maxWidth >= 720.dp
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
+            // На узком экране с открытым detail шапка показывает имя навыка (или «Новый
+            // навык»), а стрелка-back возвращает к списку; из списка — выход на прошлый экран.
+            val narrowDetail = !wide && frm != null && !mobileShowList
             TopAppBar(
-                title = { Text("Навыки", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    Text(
+                        text = if (narrowDetail) {
+                            if (isNew) {
+                                "Новый навык"
+                            } else {
+                                frm.name.ifBlank { frm.id }.ifBlank { "Навыки" }
+                            }
+                        } else {
+                            "Навыки"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = { guard(onBack) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                    IconButton(onClick = {
+                        if (narrowDetail) mobileShowList = true else guard(onBack)
+                    }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = if (narrowDetail) "Назад к списку навыков" else "Назад",
+                        )
                     }
                 },
                 actions = {
@@ -334,13 +363,7 @@ fun SkillsScreen(
             )
         },
     ) { innerPadding ->
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-        ) {
-            val wide = maxWidth >= 720.dp
-            // Узкий экран: список / fullscreen-форма; возврат к списку — стрелка-back + BackHandler.
-            var mobileShowList by rememberSaveable { mutableStateOf(true) }
-
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             when {
                 wide -> Row(Modifier.fillMaxSize()) {
                     SkillsListPane(
@@ -389,21 +412,6 @@ fun SkillsScreen(
                 else -> Column(Modifier.fillMaxSize()) {
                     // Системный back при открытом detail возвращает к списку (perennial back-паттерн).
                     BackHandler(enabled = !mobileShowList) { mobileShowList = true }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { mobileShowList = true }) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Назад к списку навыков",
-                            )
-                        }
-                        Text("Навыки", style = MaterialTheme.typography.titleMedium)
-                    }
                     SkillsDetailPane(
                         form = frm,
                         original = orig,
@@ -424,6 +432,7 @@ fun SkillsScreen(
             }
         }
     }
+    } // BoxWithConstraints (constraint-ширина для шапки)
 
     // Диалог «Есть несохранённые изменения» (уход назад или смена навыка при dirty).
     pendingAction?.let { action ->
