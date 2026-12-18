@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Вариант 9: монограмма «M» (Multiagents) — зигзаг как единая линия-граф: белые вершины
-  сверху, узел-«зубец» в центре буквы (Indigo200). Safe-zone ~66dp (контент 33..75 × 33..77).
+  Вариант 10: «наблюдатель» — минималистичное око (миндалевидный контур), радужка
+  Indigo200 с тремя тёмными узлами-агентами внутри: мультиагентный наблюдатель. Safe-zone ~66dp.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -9,24 +9,26 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Буква «M» одной линией: низ-лево → верх-лево → зубец-центр → верх-право → низ-право. -->
+    <!-- Миндалик глаза: две дуги от (30,54) до (78,54). -->
     <path
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="7"
+        android:strokeWidth="4.5"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M36,74 L36,38 L54,60 L72,38 L72,74" />
+        android:pathData="M30,54 Q54,32 78,54 Q54,76 30,54 Z" />
 
-    <!-- Узлы на верхних вершинах, r=5.5. -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M30.5,38 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M66.5,38 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
-
-    <!-- Узел-зубец (центр буквы), r=6 — Indigo200-акцент. -->
+    <!-- Радужка r=8, Indigo200. -->
     <path
         android:fillColor="#FFC7D2FE"
-        android:pathData="M48,60 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 Z" />
+        android:pathData="M46,54 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z" />
+
+    <!-- Три агента-узла внутри радужки (треугольником), тёмные. -->
+    <path
+        android:fillColor="#FF1E1B4B"
+        android:pathData="M51.8,50.5 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
+    <path
+        android:fillColor="#FF1E1B4B"
+        android:pathData="M47.4,58 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
+    <path
+        android:fillColor="#FF1E1B4B"
+        android:pathData="M56.2,58 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
 </vector>

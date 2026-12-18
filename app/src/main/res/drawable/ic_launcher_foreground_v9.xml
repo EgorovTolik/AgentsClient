@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Вариант 9: монограмма «M» (Multiagents) — зигзаг как единая линия-граф: белые вершины
+  сверху, узел-«зубец» в центре буквы (Indigo200). Safe-zone ~66dp (контент 33..75 × 33..77).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Буква «M» одной линией: низ-лево → верх-лево → зубец-центр → верх-право → низ-право. -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M36,74 L36,38 L54,60 L72,38 L72,74" />
+
+    <!-- Узлы на верхних вершинах, r=5.5. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M30.5,38 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M66.5,38 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+
+    <!-- Узел-зубец (центр буквы), r=6 — Indigo200-акцент. -->
+    <path
+        android:fillColor="#FFC7D2FE"
+        android:pathData="M48,60 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 Z" />
+</vector>

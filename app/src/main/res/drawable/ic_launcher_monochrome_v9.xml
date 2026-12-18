@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Монохромный слой (Android 13+ themed icons), вариант 9: «M» с узлами. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M36,74 L36,38 L54,60 L72,38 L72,74" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M30.5,38 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M66.5,38 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48,60 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 Z" />
+</vector>
