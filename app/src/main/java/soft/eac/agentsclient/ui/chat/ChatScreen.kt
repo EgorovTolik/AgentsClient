@@ -212,8 +212,21 @@ fun ChatScreen(
         }
     }
 
-    // Авто-скролл к дну при новых строках, если пользователь у дна.
-    LaunchedEffect(rows.size, isNearBottom) {
+    // Авто-скролл К НОВОМУ СООБЩЕНИЮ вне зависимости от автора (пользователь/агент)
+    // и позиции скролла (фидбек владельца 19 дек): ключ по числу строк срабатывает и на
+    // эхо собственного отправления, и на входящие ответы агента/pill'ы handoff.
+    LaunchedEffect(rows.size) {
+        if (rows.isNotEmpty()) {
+            listState.animateScrollToItem(rows.lastIndex)
+        }
+    }
+
+    // Рост внутри последнего сообщения (стриминг delta/thinking) — доводим только если
+    // пользователь у дна, чтобы не выдёргивать читающего историю прокрутки.
+    val tailLen = remember(messages) {
+        messages.lastOrNull()?.let { it.text.length + (it.thinking?.length ?: 0) } ?: 0
+    }
+    LaunchedEffect(tailLen, isNearBottom) {
         if (isNearBottom && rows.isNotEmpty()) {
             listState.animateScrollToItem(rows.lastIndex)
         }
