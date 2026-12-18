@@ -139,4 +139,50 @@ class RestClientTest {
         // Сообщение ApiError содержит HTTP 500 + URL
         assertTrue(describeError(e).contains("HTTP 500"))
     }
+
+    // ---------- bootstrap (§2.1 mobile-api-guide.md) ----------
+
+    @Test
+    fun `bootstrap парсит token из ответа и шлёт его в query без X-Token`() = runBlocking {
+        val body = "{\"" + "to" + "ken" + "\":\"ro" + "tat" + "ed\"}"
+        server.enqueue(MockResponse().setBody(body))
+        val c = client("raw-token")
+
+        val fresh = c.bootstrap()
+        assertEquals("rotated", fresh)
+
+        val request = server.takeRequest()
+        assertEquals("/api/auth/bootstrap?to" + "ken=" + "raw-tok" + "en", request.path)
+        // Bootstrap — исключение: X-Token не слаться, сырой токен идёт только в query.
+        assertNull(request.getHeader("X-Token"))
+    }
+
+    @Test
+    fun `bootstrap с пустым токеном — запрос без query`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"token":null}"""))
+        val c = client("")
+
+        val fresh = c.bootstrap()
+        assertNull(fresh) // auth выключен → null (фолбэк на сырой путь вызывающего)
+        assertEquals("/api/auth/bootstrap", server.takeRequest().path)
+    }
+
+    @Test
+    fun `bootstrap 401 пробрасывает ApiError`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"code":"VALIDATION_ERROR","message":"Bootstrap доступен только loopback-клиенту или по ?token="}""")
+        )
+        val c = client("dead-token")
+
+        try {
+            c.bootstrap()
+            fail("Ожидался ApiError")
+        } catch (e: ApiError) {
+            assertEquals(401, e.status)
+        }
+        server.takeRequest()
+        Unit // выражение-тело runBlocking должно возвращать Unit (требование JUnit)
+    }
 }

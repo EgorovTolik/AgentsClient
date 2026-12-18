@@ -64,6 +64,36 @@ class RestClient(
 
     suspend fun deleteJson(path: String): String = execute("DELETE", path, null)
 
+    /**
+     * Bootstrap-handshake (§2.1 mobile-api-guide.md; server auth.ts createBootstrapHandler):
+     * `GET /api/auth/bootstrap?token=<СЫРОЙ ТОКЕН>` — нативный клиент не loopback, поэтому
+     * токен передаётся query-параметром (веб-эталон api.ts шлёт голый GET без токена —
+     * его токен даётся по loopback-Origin; нам ?token= зеркалирует ручной handshake гайда).
+     * X-Token заголовок НАМЕРЕННО не слаться: bootstrap — единственное /api-исключение.
+     * Ответы сервера:
+     * - 200 `{"token":"…"}` — свежий (возможно ротированный) токен;
+     * - 200 `{"token":null}` — auth выключен / loopback без authToken → null (фолбэк на сырой);
+     * - 401 (токен не совпал с config.json и клиент не loopback) и прочие !ok → ApiError.
+     */
+    suspend fun bootstrap(): String? = withContext(Dispatchers.IO) {
+        val token = tokenProvider()?.trim().orEmpty()
+        var url = baseUrl() + "/api/auth/bootstrap"
+        if (token.isNotEmpty()) {
+            url += "?token=" + java.net.URLEncoder.encode(token, "UTF-8").replace("+", "%20")
+        }
+        val request = Request.Builder().url(url).get().build()
+        val response = ok.newCall(request).execute()
+        val text = response.body.string()
+        val code = response.code
+        response.close()
+        if (code < 200 || code >= 300) throw ApiError(code, url, text)
+        // Парсинг {token}: строка → токен; null/отсутствует/пусто → null (auth выключен).
+        val element = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) }
+            .getOrNull() as? kotlinx.serialization.json.JsonObject
+        val primitive = element?.get("token") as? kotlinx.serialization.json.JsonPrimitive
+        primitive?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+    }
+
     private suspend fun execute(method: String, path: String, body: JsonElement?): String =
         withContext(Dispatchers.IO) {
             val url = baseUrl() + path

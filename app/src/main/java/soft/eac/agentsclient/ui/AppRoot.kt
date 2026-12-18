@@ -46,6 +46,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import soft.eac.agentsclient.data.net.ApiError
 import soft.eac.agentsclient.data.net.MultiagentsApi
 import soft.eac.agentsclient.data.net.RestClient
 import soft.eac.agentsclient.data.net.WsClient
@@ -84,10 +85,22 @@ fun AppRoot(
     val serverUrl = current.serverUrl
     val token = current.token
 
+    // Сигнал «токен мёртв» (reauth-bootstrap ответил 401): показываем ConnectScreen
+    // с ошибкой вместо молчаливого цикла реконнектов.
+    var authRejected by remember { mutableStateOf(false) }
+
+    // Скоуп wiring-callback'ов фабрики (персист ротированного токена, сигнал reject'а).
+    val wiringScope = rememberCoroutineScope()
+
     val viewModel: AppViewModel = remember(serverUrl, token) {
         ViewModelProvider(
             viewModelStoreOwner.viewModelStore,
-            createAppViewModelFactory(serverUrl, token),
+            createAppViewModelFactory(
+                serverUrl = serverUrl,
+                token = token,
+                persistToken = { fresh -> wiringScope.launch { settingsRepo.save(serverUrl, fresh) } },
+                onTokenRejected = { wiringScope.launch { authRejected = true } },
+            ),
         )[AppViewModel::class.java]
     }
 
@@ -263,14 +276,41 @@ private fun ErrorOverlayHost(
     }
 }
 
+/** Текст ошибки подключения при мёртвом токене (reauth-bootstrap 401). */
+internal const val TOKEN_REJECTED_MESSAGE = "Сервер отклонил токен. Введите URL и токен заново"
+
+/** Актуальные креды подключения: reauth-wiring атомарно подменяет токен (ротация). */
+internal data class ServerCredentials(val serverUrl: String, val token: String)
+
 /**
  * Фабрика [AppViewModel]: сетевой граф (scope + RestClient + WsClient + стор + мост порта)
- * живёт вместе с VM и закрывается в onCleared. URL/токен — через провайдеры (смена настроек
- * пересоздаёт remember-ключ в AppRoot).
+ * живёт вместе с VM и закрывается в onCleared. URL/токен — через провайдеры-holders
+ * ([ServerCredentials]): wiring-reauth пишет туда ротированный токен, WS/REST следующие
+ * попытки подхватывают его синхронно (зеркало web: currentAuthToken() + initAuthToken()
+ * перед каждым реконнектом).
+ *
+ * Bootstrap-семантика (§2.1 mobile-api-guide.md):
+ * - на старте — bootstrap?token=<сохранённый>: успех с токеном → принять свежий (ранняя
+ *   ловля ротации); {token:null} или любая ошибка (auth выключен / сервер недоступен) —
+ *   НЕ ломаем подключение: фолбэк на сырой токен (документированный выбор);
+ * - реauth-хук WsClient.onTokenSuspect (≥2 эпизода close-before-open подряд):
+ *   bootstrap → успех: сохранить новый токен (persistToken в DataStore + creds-holder,
+ *   следующая попытка connect пересоберёт сессию с новым токеном — семантика web
+ *   «resolve fresh token перед ретраем»); ApiError(401): токен мёртв → onTokenRejected;
+ *   сетевая ошибка — проглотить, обычный backoff-цикл продолжается.
  */
-fun createAppViewModelFactory(serverUrl: String, token: String): ViewModelProvider.Factory {
-    val urlProvider: () -> String = { serverUrl }
-    val tokenProvider: () -> String? = { token.ifBlank { null } }
+fun createAppViewModelFactory(
+    serverUrl: String,
+    token: String,
+    /** Сохранить ротированный токен (DataStore). По умолчанию — no-op (тесты/превью). */
+    persistToken: (String) -> Unit = {},
+    /** Токен отклонён сервером (bootstrap 401) — показать экран подключения с ошибкой. */
+    onTokenRejected: () -> Unit = {},
+): ViewModelProvider.Factory {
+    // Актуальные креды: провайдеры читают holder, reauth-хук пишет свежий токен.
+    val creds = java.util.concurrent.atomic.AtomicReference(ServerCredentials(serverUrl, token))
+    val urlProvider: () -> String = { creds.get().serverUrl }
+    val tokenProvider: () -> String? = { creds.get().token.ifBlank { null } }
     return object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
@@ -278,6 +318,40 @@ fun createAppViewModelFactory(serverUrl: String, token: String): ViewModelProvid
             val rest = RestClient(urlProvider, tokenProvider)
             val api = MultiagentsApi(rest)
             val ws = WsClient(urlProvider, tokenProvider, scope)
+
+            /** Принять свежий bootstrap-токен: creds-holder + персист в настройки. */
+            fun adoptFresh(fresh: String) {
+                if (fresh.isBlank() || fresh == creds.get().token) return
+                creds.set(creds.get().copy(token = fresh))
+                persistToken(fresh)
+            }
+
+            // ---------- Bootstrap на старте (§2.1 гайда) ----------
+            // Успех с токеном → принять (ранняя ловля ротации, сервер уже ротировал
+            // authToken после сохранения токена). {token:null} — auth выключен,
+            // 401/сеть — НЕ ломаем подключение: фолбэк на сырой токен как раньше.
+            scope.launch {
+                val fresh = runCatching { api.bootstrap() }.getOrNull() ?: return@launch
+                adoptFresh(fresh)
+            }
+
+            // ---------- Reauth-хук (web iter4 #3): suspect-токен → bootstrap заново ----------
+            ws.onTokenSuspect = {
+                val r = runCatching { api.bootstrap() }
+                if (r.isSuccess) {
+                    // Успех с токеном → сохранить; {token:null} (auth выключен) — no-op.
+                    r.getOrNull()?.let(::adoptFresh)
+                } else {
+                    val e = r.exceptionOrNull()
+                    if (e is ApiError && e.status == 401) {
+                        // Токен мёртв: сигнал «токен отклонён» вместо молчаливого цикла.
+                        onTokenRejected()
+                    } else {
+                        // Сетевая ошибка/прочее — обычный backoff-цикл продолжится.
+                        android.util.Log.d("AppRoot", "Reauth-bootstrap не удался, продолжаем backoff: ${e?.message}")
+                    }
+                }
+            }
             val store = AppStateStore(
                 api = api,
                 wsSender = WsSender { msg ->

@@ -41,18 +41,22 @@ import soft.eac.agentsclient.data.settings.AppSettingsRepository
 /**
  * Экран «Подключение к серверу» (WP-0.3): адрес + токен, проверка GET /api/config,
  * сохранение в DataStore. QR/deep-link подключение — позже (отдельная серверная работа).
+ *
+ * @param errorText готовая ошибка поверх формы (например «токен отклонён сервером» после
+ *   reauth-bootstrap 401); гасится правкой URL или успешным сохранением.
  */
 @Composable
 fun ConnectScreen(
     defaultUrl: String,
     initialUrl: String = "",
     initialToken: String = "",
+    errorText: String? = null,
     onSaved: (url: String, token: String) -> Unit,
 ) {
     var url by remember { mutableStateOf(initialUrl.ifBlank { defaultUrl }) }
     val tokenState = rememberTextFieldState(initialToken)
     var checking by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf(errorText) }
     val scope = rememberCoroutineScope()
 
     Column(

@@ -52,13 +52,56 @@ fun nextReconnectDelayMs(attempt: Int): Long {
 }
 
 /**
+ * Чистая машина состояний «close-before-open эпизодов» (web api.ts iter4 #3,
+ * streak-based rebootstrap): счётчик эпизодов подряд, в которых сокет закрылся
+ * ДО onOpen; при двух+ подряд и живом токене — один reauth (re-bootstrap)
+ * за эпизод. Успешный onOpen сбрасывает streak И взводит reauth-право заново —
+ * иначе вторая ротация токена за сессию клинила бы реконнект до ручного reload.
+ *
+ * Тестируется на JVM (ReauthEpisodeTest); WsClient дёргает только recordOpen /
+ * recordCloseBeforeOpen из OkHttp-колбэков под своим замком.
+ */
+class ReauthEpisodes(private val threshold: Int = 2) {
+    private var streak = 0
+    private var reauthDone = false
+
+    /** Успешный onOpen: streak=0, reauth-право взведено заново. */
+    fun recordOpen() {
+        streak = 0
+        reauthDone = false
+    }
+
+    /**
+     * Эпизод завершился close/failure без предшествующего onOpen.
+     * @param hasLiveToken токен не пуст (web: currentAuthToken()) — при auth-off
+     *   rebootstrap смысла не имеет.
+     * @return true — ровно один раз за эпизод при streak ≥ [threshold]:
+     *   пора делать reauth-bootstrap (инвалидация+перехват токена).
+     */
+    fun recordCloseBeforeOpen(hasLiveToken: Boolean): Boolean {
+        streak += 1
+        if (streak >= threshold && !reauthDone && hasLiveToken) {
+            reauthDone = true
+            return true
+        }
+        return false
+    }
+}
+
+/** Результат одного эпизода сокета: пауза до следующей попытки + признак suspect-токена. */
+internal data class EpisodeResult(val delayMs: Long, val tokenSuspect: Boolean)
+
+/**
  * WS-клиент сервера multiagents на OkHttp WebSocketListener + корутинах.
  * Зеркало поведение useServer() из web api.ts:
  * - backoff реконнекта 1s→30s, сброс attempt на успешном onOpen;
  * - offline-outbox с flush по порядку после onOpen;
  * - [onReconnect] после каждого успешного (ре)коннекта — ресинхронизация состояния
  *   (навышка-потребитель шлёт load_context активного контекста);
- * - baseUrl/token перечитываются ПЕРЕД каждой попыткой connect (смена настроек).
+ * - baseUrl/token перечитываются ПЕРЕД каждой попыткой connect (смена настроек);
+ * - [onTokenSuspect]: два+ эпизода подряд «connect→close до open» при живом токене —
+ *   reauth-bootstrap вместо молчаливого цикла (web iter4 #3); успешный onOpen сбрасывает
+ *   счётчик и взводит reauth-право заново.
  *
  * Не тестируется на JVM (сетевая часть); чистые компоненты — WsUrl/Outbox/nextReconnectDelayMs.
  *
@@ -90,6 +133,9 @@ class WsClient(
     private var attempt = 0
     private var closed = false
 
+    /** Счётчик close-before-open эпизодов (web iter4 #3) — доступ под [lock]. */
+    private val reauth = ReauthEpisodes()
+
     private val _status = MutableStateFlow(ConnStatus.CONNECTING)
 
     /** Текущее состояние соединения. */
@@ -109,6 +155,15 @@ class WsClient(
      */
     var onReconnect: (() -> Unit)? = null
 
+    /**
+     * Хук suspect-токена (web iter4 #3): ≥2 эпизода подряд «close до open» при
+     * непустом токене → wiring делает reauth-bootstrap (перехват свежего токена)
+     * вместо обычного backoff-пауза-повтора; после хука цикл продолжает backoff
+     * (следующая попытка подхватит обновлённый токен из tokenProvider).
+     * Исключения глотаются и логируются в reconnectLoop.
+     */
+    var onTokenSuspect: (suspend () -> Unit)? = null
+
     private val httpClient = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS) // обнаруживать мёртвые соединения
         .readTimeout(0, TimeUnit.MILLISECONDS) // WS не должен отваливаться по read-timeout
@@ -125,34 +180,60 @@ class WsClient(
     private suspend fun reconnectLoop() {
         while (scope.isActive && !isClosed()) {
             setStatus(ConnStatus.CONNECTING)
-            val delayMs = awaitConnection()
+            val result = awaitConnection()
+            if (result.tokenSuspect) {
+                Log.d(TAG, "Токен под подозрением — reauth-bootstrap")
+                try {
+                    onTokenSuspect?.invoke()
+                } catch (e: Exception) {
+                    Log.w(TAG, "onTokenSuspect error", e)
+                }
+            }
             if (isClosed()) return
-            Log.d(TAG, "Реконнект через ${delayMs} ms (attempt=$attempt)")
-            delay(delayMs)
+            Log.d(TAG, "Реконнект через ${result.delayMs} ms (attempt=$attempt)")
+            delay(result.delayMs)
         }
     }
 
     /**
-     * Один эпизод сокета: резюмит себя задержкой до следующей попытки connect
-     * (по onClosed/onFailure). Выход из цикла — по проверке [isClosed] в reconnectLoop.
+     * Один эпизод сокета: резюмит себя [EpisodeResult] (задержка до следующей попытки +
+     * suspect-токен). Выход из цикла — по проверке [isClosed] в reconnectLoop.
      */
-    private suspend fun awaitConnection(): Long = suspendCancellableCoroutine { cont ->
+    private suspend fun awaitConnection(): EpisodeResult = suspendCancellableCoroutine { cont ->
         // Резюм ровно один раз: onFailure и onClosed могут прийти оба.
         val resumed = java.util.concurrent.atomic.AtomicBoolean(false)
+        // Открывался ли сокет ЭТОГО эпизода хоть раз (web iter4 #3: everOpened).
+        val everOpened = java.util.concurrent.atomic.AtomicBoolean(false)
 
         fun scheduleRetry() {
             if (!resumed.compareAndSet(false, true)) return
             if (!cont.isActive) return // цикл уже свернулся (close/cancel)
-            val delayMs = synchronized(lock) { nextReconnectDelayMs(attempt).also { attempt += 1 } }
-            cont.resume(delayMs)
+            val (delayMs, suspect) = synchronized(lock) {
+                // close-before-open учитывается в streak; две неудачные попытки подряд
+                // при непустом токене → один reauth-захват за эпизод. Первая неудача
+                // ничего не делает: сервер просто лежал/рестартовался — ретрай обычно
+                // проходит, и streak сбрасывается onOpen'ом.
+                val suspect = if (everOpened.get()) {
+                    false
+                } else {
+                    reauth.recordCloseBeforeOpen(hasLiveToken = !tokenProvider().isNullOrBlank())
+                }
+                nextReconnectDelayMs(attempt).also { attempt += 1 } to suspect
+            }
+            cont.resume(EpisodeResult(delayMs, suspect))
         }
 
         val request = Request.Builder().url(currentWsUrl()).build()
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                synchronized(lock) { this@WsClient.webSocket = webSocket }
-                setStatus(ConnStatus.CONNECTED)
-                synchronized(lock) { attempt = 0 } // успешный коннект — сброс backoff
+                everOpened.set(true)
+                synchronized(lock) {
+                    this@WsClient.webSocket = webSocket
+                    attempt = 0 // успешный коннект — сброс backoff
+                    // Успешный коннект обнуляет streak close-before-open и взводит
+                    // reauth-право заново (web iter4 #3, итер. #5 #1).
+                    reauth.recordOpen()
+                }
                 flushOutbox(webSocket)
                 try {
                     onReconnect?.invoke()

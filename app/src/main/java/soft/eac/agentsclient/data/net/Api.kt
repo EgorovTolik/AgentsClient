@@ -48,6 +48,15 @@ class MultiagentsApi(private val rest: RestClient) {
         return ServerJson.decodeFromString(text)
     }
 
+    // ---------- auth (bootstrap-handshake, §2.1 mobile-api-guide.md) ----------
+
+    /**
+     * Перехват актуального токена сервера: GET /api/auth/bootstrap?token=<сырой токен>.
+     * 200 с `{"token":…}` → свежий токен; `{"token":null}` (auth выключен) → null —
+     * вызывающий фолбэчит на сырой токен; 401/прочие !ok → ApiError (токен мёртв).
+     */
+    suspend fun bootstrap(): String? = rest.bootstrap()
+
     // ---------- agents ----------
 
     suspend fun agents(): List<AgentInfo> = getDecoded("/api/agents")

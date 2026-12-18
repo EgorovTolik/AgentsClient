@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import soft.eac.agentsclient.data.settings.AppSettingsRepository
 import soft.eac.agentsclient.ui.AppRoot
+import soft.eac.agentsclient.ui.TOKEN_REJECTED_MESSAGE
 import soft.eac.agentsclient.ui.connect.ConnectScreen
 import soft.eac.agentsclient.ui.theme.AgentsClientTheme
 
@@ -52,8 +54,17 @@ fun RootApp(
     // Пока DataStore не прогрет — пустой экран (избегаем мигания ConnectScreen).
     if (settings == null) return
 
-    var showConnect by remember { mutableStateOf(!settings!!.isConfigured) }
+    // «Токен мёртв» (reauth-bootstrap 401) — показываем ConnectScreen с ошибкой.
+    var authRejected by remember { mutableStateOf(false) }
+
+    var showConnect by remember { mutableStateOf(!settings!!.isConfigured || authRejected) }
     val scope = rememberCoroutineScope()
+
+    // После успешного повторного сохранения из connect-экрана authRejected сброшен —
+    // если настройки настроены, вернуться в приложение.
+    LaunchedEffect(authRejected, settings?.isConfigured) {
+        if (!authRejected && showConnect && settings?.isConfigured == true) showConnect = false
+    }
 
     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
         when {
@@ -61,7 +72,9 @@ fun RootApp(
                 defaultUrl = AppSettingsRepository.DEFAULT_SERVER_URL,
                 initialUrl = settings!!.serverUrl,
                 initialToken = settings!!.token,
+                errorText = if (authRejected) TOKEN_REJECTED_MESSAGE else null,
                 onSaved = { url, token ->
+                    authRejected = false
                     scope.launch { settingsRepo.save(url, token) }
                     showConnect = false
                 },
