@@ -6,21 +6,30 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -35,6 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import soft.eac.agentsclient.data.net.MultiagentsApi
 import soft.eac.agentsclient.data.net.RestClient
@@ -49,13 +59,16 @@ import soft.eac.agentsclient.ui.chat.ChatScreen
 import soft.eac.agentsclient.ui.chat.SidebarContent
 import soft.eac.agentsclient.ui.agents.AgentsScreen
 import soft.eac.agentsclient.ui.nav.Routes
+import soft.eac.agentsclient.ui.settings.SettingsScreen
 import soft.eac.agentsclient.ui.skills.SkillsScreen
+import soft.eac.agentsclient.ui.theme.LocalSemanticColors
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Корень приложения после подключения к серверу: NavHost (chat + заглушки экранов фаз 3–5),
- * ModalNavigationDrawer со списком контекстов ([SidebarContent], ☰ в топбаре чата) и единый
+ * Корень приложения после подключения к серверу: NavHost (чат/агенты/навыки/настройки),
+ * ModalNavigationDrawer со списком контекстов ([SidebarContent], ☰ в топбаре чата), единый
  * [AppViewModel] (фабрика собирает RestClient + MultiagentsApi + WsClient + AppStateStore
- * из настроек).
+ * из настроек) и глобальный error-overlay серверных ошибок (WP-5.2; web useErrorOverlay).
  */
 @Composable
 fun AppRoot(
@@ -81,76 +94,132 @@ fun AppRoot(
     // Тосты drawer'а (ссылка архива, заглушки экранов) — отдельный SnackbarHost уровня AppRoot.
     val sidebarSnackHost = remember { SnackbarHostState() }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = true, // swipe-to-open
-        drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.width(300.dp)) {
-                SidebarContent(
-                    viewModel = viewModel,
-                    onNavigate = { route ->
-                        navController.navigate(route)
-                        uiScope.launch { drawerState.close() }
-                    },
-                    onCloseDrawer = { uiScope.launch { drawerState.close() } },
-                    onToast = { msg -> uiScope.launch { sidebarSnackHost.showSnackbar(msg) } },
-                )
-            }
-        },
-    ) {
-        Scaffold(
-            modifier = modifier.fillMaxSize(),
-            snackbarHost = { SnackbarHost(sidebarSnackHost) },
-        ) { innerPadding ->
-            // Открытие drawer'а — перечитать размеры контекстов для бейджей в строках.
-            LaunchedEffect(drawerState) {
-                snapshotFlow { drawerState.isOpen }.collect { open ->
-                    if (open) viewModel.refreshContextSizes()
-                }
-            }
-            NavHost(
-                navController = navController,
-                startDestination = Routes.CHAT,
-                modifier = Modifier.padding(innerPadding),
-            ) {
-                composable(Routes.CHAT) {
-                    ChatScreen(
-                        viewModel = viewModel,
-                        onMenuClick = { uiScope.launch { drawerState.open() } },
-                    )
-                }
-                composable(Routes.AGENTS) {
-                    AgentsScreen(
-                        viewModel = viewModel,
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-                composable(Routes.SKILLS) {
-                    SkillsScreen(
-                        viewModel = viewModel,
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-                composable(Routes.SETTINGS) { ScreenStub("Настройки") }
+    // ---------- Error-overlay (WP-5.2; web hooks/useErrorOverlay.ts) ----------
+    // Серверные {type:"error"} видны на всех экранах: стек карточек bottom-end с автоскрытием ~5с.
+    // Дублирование с чатом снято: error-тост из ChatScreen убран — показывает только overlay.
+    var overlayErrors by remember { mutableStateOf<List<OverlayError>>(emptyList()) }
+    val overlaySeq = remember { AtomicLong(0) }
+    LaunchedEffect(Unit) {
+        viewModel.errors.collect { text ->
+            val id = overlaySeq.incrementAndGet()
+            overlayErrors = overlayErrors + OverlayError(id, text)
+            launch {
+                delay(ERROR_OVERLAY_TIMEOUT_MS)
+                overlayErrors = overlayErrors.filterNot { it.id == id }
             }
         }
     }
+
+    Box(modifier.fillMaxSize()) {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = true, // swipe-to-open
+            drawerContent = {
+                ModalDrawerSheet(modifier = Modifier.width(300.dp)) {
+                    SidebarContent(
+                        viewModel = viewModel,
+                        onNavigate = { route ->
+                            navController.navigate(route)
+                            uiScope.launch { drawerState.close() }
+                        },
+                        onCloseDrawer = { uiScope.launch { drawerState.close() } },
+                        onToast = { msg -> uiScope.launch { sidebarSnackHost.showSnackbar(msg) } },
+                    )
+                }
+            },
+        ) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                snackbarHost = { SnackbarHost(sidebarSnackHost) },
+            ) { innerPadding ->
+                // Открытие drawer'а — перечитать размеры контекстов для бейджей в строках.
+                LaunchedEffect(drawerState) {
+                    snapshotFlow { drawerState.isOpen }.collect { open ->
+                        if (open) viewModel.refreshContextSizes()
+                    }
+                }
+                NavHost(
+                    navController = navController,
+                    startDestination = Routes.CHAT,
+                    modifier = Modifier.padding(innerPadding),
+                ) {
+                    composable(Routes.CHAT) {
+                        ChatScreen(
+                            viewModel = viewModel,
+                            onMenuClick = { uiScope.launch { drawerState.open() } },
+                        )
+                    }
+                    composable(Routes.AGENTS) {
+                        AgentsScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.SKILLS) {
+                        SkillsScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.SETTINGS) {
+                        SettingsScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Ошибочные карточки поверх всего контента (bottom-end, как web fixed-оверлей).
+        ErrorOverlayHost(
+            errors = overlayErrors,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        )
+    }
 }
 
-/** Заглушка экранов фаз 3–5 (планы/агенты/навыки/настройки). */
+/** Карточка error-overlay (web useErrorOverlay: unique id + автоскрытие по таймеру). */
+private data class OverlayError(val id: Long, val text: String)
+
+/** Автоскрытие ошибки (web useErrorOverlay: timeoutMs = 5000). */
+internal const val ERROR_OVERLAY_TIMEOUT_MS = 5_000L
+
+/** Стек ошибок bottom-end поверх всего приложения. */
 @Composable
-private fun ScreenStub(title: String) {
+private fun ErrorOverlayHost(
+    errors: List<OverlayError>,
+    modifier: Modifier = Modifier,
+) {
+    if (errors.isEmpty()) return
+    val semantic = LocalSemanticColors.current
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(text = title, style = MaterialTheme.typography.headlineSmall)
-        Text(
-            text = "Экран в разработке",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        errors.forEach { err ->
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, semantic.error),
+                tonalElevation = 3.dp,
+                shadowElevation = 6.dp,
+            ) {
+                Row(
+                    modifier = Modifier.widthIn(max = 360.dp).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text = "⚠", color = semantic.error, style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = err.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 4,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 

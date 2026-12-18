@@ -85,9 +85,9 @@ import soft.eac.agentsclient.ui.theme.LocalSemanticColors
 /**
  * Экран чата: хедер с именем контекста и управлением запуском, список строк
  * ([buildChatRows] + MessageRow из ui/chat/MessageRow.kt, ⋮-меню в обёртке), панель [InputArea],
- * amber handoff-pending и sky chain_waiting баннеры, snackbar-тосты (composer/offline/errors/
- * notifications), 🔄-бейдж → модалка истории восстановлений; ☰ открывает drawer
- * (owner — [soft.eac.agentsclient.ui.AppRoot]).
+ * amber handoff-pending и sky chain_waiting баннеры, snackbar-тосты (composer/offline/
+ * notifications; ошибки WS — глобальный overlay в AppRoot), 🔄-бейдж → модалка истории
+ * восстановлений; ☰ открывает drawer (owner — [soft.eac.agentsclient.ui.AppRoot]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,12 +139,13 @@ fun ChatScreen(
     val activePlan: Plan? = activeCtxId?.let { plans[it] }
     val hasPlanSteps = activePlan?.let { PlanUtils.planProgressOf(it) } != null
 
-    // Тосты композера (offline/evictedOlder/watchdog) + ошибки WS + уведомления агента → Snackbar.
+    // Тосты композера (offline/evictedOlder/watchdog) + уведомления агента → Snackbar.
+    // Ошибки WS (store.errors) здесь НЕ показываются: с WP-5.2 их ловит глобальный
+    // error-overlay в AppRoot (web useErrorOverlay) — иначе дублирование тост+оверлей.
     // Sticky-уведомления — без таймера, до тапа по «OK» (web notify(text, { sticky })).
     LaunchedEffect(Unit) {
         coroutineScope {
             launch { viewModel.notices.collect { snackbarHostState.showSnackbar(it) } }
-            launch { viewModel.errors.collect { snackbarHostState.showSnackbar(it) } }
             launch {
                 viewModel.notifications.collect { n ->
                     if (n.sticky) {

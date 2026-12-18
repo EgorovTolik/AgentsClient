@@ -20,9 +20,14 @@ import soft.eac.agentsclient.data.model.CreateSkillBody
 import soft.eac.agentsclient.data.model.SkillBody
 import soft.eac.agentsclient.data.model.SkillDetail
 import soft.eac.agentsclient.data.model.SkillInfo
+import soft.eac.agentsclient.data.model.ProviderModelsResponse
 import soft.eac.agentsclient.data.model.Plan
+import soft.eac.agentsclient.data.model.ResetResult
+import soft.eac.agentsclient.data.model.SessionsState
 import soft.eac.agentsclient.data.model.StepStatus
+import soft.eac.agentsclient.data.model.SystemConfig
 import soft.eac.agentsclient.data.model.ToolGroupsResponse
+import soft.eac.agentsclient.data.model.UpdateConfigBody
 import soft.eac.agentsclient.data.model.WsFile
 import soft.eac.agentsclient.data.net.MultiagentsApi
 import soft.eac.agentsclient.data.repo.AppStateStore
@@ -292,6 +297,25 @@ class AppViewModel(
     suspend fun saveAgentPatch(id: String, patch: JsonObject) {
         api.updateAgentRaw(id, patch)
     }
+
+    // ---------- Системные настройки (WP-5.1) ----------
+
+    /** GET /api/config — конфигурация проекта (ключи/apiKey/authToken маскируются «***»; server config.ts). */
+    suspend fun systemConfig(): SystemConfig = api.config()
+
+    /** PUT /api/config (merge-семантика; тело строит dirty-diff формы — только изменённые поля). */
+    suspend fun saveSystemConfig(body: UpdateConfigBody) {
+        api.saveConfig(body)
+    }
+
+    /** GET /api/providers/:id/models — модели провайдера (флаги stale/error/cached — web SettingsPage). */
+    suspend fun providerModels(id: String): ProviderModelsResponse = api.providerModels(id)
+
+    /** GET /api/sessions — статус сессий (busy + активные пары ctxId/agentId). */
+    suspend fun sessionsState(): SessionsState = api.sessions()
+
+    /** POST /api/sessions/reset — полный сброс в-памяти сессий агентов; 409 пока есть активные запуски. */
+    suspend fun resetAllSessions(): ResetResult = api.resetSessions()
 
     // ---------- Навыки (WP-4.2) ----------
 

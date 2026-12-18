@@ -217,19 +217,19 @@ preselection appliedSkills) + InputArea-интеграция + VM.applySkills. �
 
 ## Фаза 5. Система
 
-### WP-5.1. Настройки системы — `pending`
-- Зеркало SettingsPage.tsx: GET/PUT /api/config (модель+провайдеры с API-ключами, порт,
-  maxHandoffs=200/maxRecoveries=2/stallTimeoutMs=180000/maxUploadSizeMb=50, recoveryMode);
-  GET /api/providers/:id/models; сессии: GET /api/sessions (poll при открытии экрана),
-  POST /api/sessions/reset (disabled пока busy>0, confirm с деталями); dirty-guard формы.
+### WP-5.1. Настройки системы — `done`
+_Итог:_ `ui/settings/SettingsScreen.kt` (#/settings, зеркало SettingsPage.tsx): секции
+Сессии (busy, активные пары по именам, reset disabled пока busy>0 + confirm), Модель
+(провайдер+модели с stale/error-метками и guard'ом гонки), Порт, Провайдеры (url + masked
+ключ 👁), authToken, Ограничения (числа NumberKeyboard + recoveryMode enum сервера);
+dirty-diff buildUpdateConfigBody («***» не уходит без изменения). VM: 5 портов.
+Тесты SettingsFormTest 18. Отчёт: flow-ai/results-wp-5-system.md.
 
-### WP-5.2. Тема и глобальный UX — `pending`
-- **Dark-only** (как веб): M3 darkColorScheme на палитре slate-950 bg / slate-900 surfaces /
-  indigo-600 accent / emerald success / amber warn / rose error / violet thinking.
-- Тосты bottom-center (sticky-вариант без таймера) + error-overlay bottom-right (5с автоскрытие)
-  — серверные {type:"error"} видимы на всех экранах.
-- Dirty-guard форм (BackHandler + confirm «Есть несохранённые изменения»).
-- Пузыри/отступы/цвета markdown — по таблице темы из flow-ai/results-web-ui.md §7.
+### WP-5.2. Тема и глобальный UX — `done` (тема/тосты — фазы 2–4; overlay — WP-5)
+_Итог:_ тёмная тема slate/indigo + LocalSemanticColors (волна 1 фазы 2); sticky/non-sticky
+тосты; dirty-guard форм (агенты/навыки/настройки — BackHandler+confirm); error-overlay
+bottom-right на уровне AppRoot: стек карточек rose-рамка, автоскрытие 5с per-item, виден на
+всех экранах (error-тост чата удалён как дубль — решение задокументировано).
 
 ## Фаза 6. Обучение и ошибки (позже, по готовности)
 
