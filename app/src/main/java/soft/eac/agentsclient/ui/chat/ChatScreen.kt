@@ -215,9 +215,12 @@ fun ChatScreen(
     // Авто-скролл К НОВОМУ СООБЩЕНИЮ вне зависимости от автора (пользователь/агент)
     // и позиции скролла (фидбек владельца 19 дек): ключ по числу строк срабатывает и на
     // эхо собственного отправления, и на входящие ответы агента/pill'ы handoff.
+    // Индекс — в listItems (строки + date-чипы дней), а не в rows: чип дня смещает
+    // позицию последней строки, и скролл попадал на «предпоследний» элемент
+    // (фидбек владельца 19 дек — кнопка «скролл вниз»). Все три call-site ниже.
     LaunchedEffect(rows.size) {
-        if (rows.isNotEmpty()) {
-            listState.animateScrollToItem(rows.lastIndex)
+        if (listItems.isNotEmpty()) {
+            listState.animateScrollToItem(listItems.lastIndex)
         }
     }
 
@@ -227,8 +230,8 @@ fun ChatScreen(
         messages.lastOrNull()?.let { it.text.length + (it.thinking?.length ?: 0) } ?: 0
     }
     LaunchedEffect(tailLen, isNearBottom) {
-        if (isNearBottom && rows.isNotEmpty()) {
-            listState.animateScrollToItem(rows.lastIndex)
+        if (isNearBottom && listItems.isNotEmpty()) {
+            listState.animateScrollToItem(listItems.lastIndex)
         }
     }
 
@@ -456,7 +459,9 @@ fun ChatScreen(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp),
             ) {
                 SmallFloatingActionButton(
-                    onClick = { listScope.launch { listState.animateScrollToItem(rows.lastIndex) } },
+                    onClick = {
+                        listScope.launch { listState.animateScrollToItem(listItems.lastIndex) }
+                    },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ) {
