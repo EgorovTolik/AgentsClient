@@ -104,7 +104,13 @@ _Фиксы компиляции (OkHttp 5):_ Api.kt unclosed comment; RequestBo
 MediaTypes.java — Java-мост (broken-API артефакт okhttp 5.5.1). Итог верификации оркестратора:
 BUILD SUCCESSFUL, 49/49 тестов.
 
-### WP-1.3. Репозитории состояния — `done (ожидает верификации оркестратором)`
+### WP-1.3. Репозитории состояния — `done` (субагент Qwen4 + фиксер basalt; коммит 0d989cf)
+_Итог:_ `data/repo/`: AppStateStore (StateFlow-репозитории + маршрутизатор 37 типов ServerMsg:
+31 обработчик + 6 явных no-op; SharedFlow errors/notifications/messageReceipts; onReconnect
+resync), MessageSink/MessageStreamer (редьюсер 1:1 по useMessageStreamer.ts), PlansRepo +
+PlanUtils (optimistic статус шага с откатом), RecoveryRepo. Тесты: streamer 11, planUtils 9,
+store 19, plansRepo 9. Верификация оркестратора: BUILD SUCCESSFUL, **98/98 тестов**.
+Отчёты: flow-ai/results-wp-1.3.md, results-wp-1.3-fix.md.
 - Хранилища поверх WS+REST: AgentsRepo, SkillsRepo, ContextsRepo, PlansRepo, RunStateRepo
   (runnings/waitingAgents по аналогии с App.tsx).
 - Обработчик входящих WS-событий — таблица-редьюсер (зеркало useServerMessages.ts):

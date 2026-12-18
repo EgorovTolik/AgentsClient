@@ -1,58 +1,51 @@
 package soft.eac.agentsclient.ui.theme
 
-import android.app.Activity
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+// Dark-only схема (web: bg-slate-950, без light-варианта) — results-web-ui.md §7.
+private val AgentsClientDarkColors = darkColorScheme(
+    primary = Indigo400,
+    onPrimary = Slate950,
+    primaryContainer = Indigo600,
+    onPrimaryContainer = Slate200,
+    secondary = Slate400,
+    onSecondary = Slate950,
+    tertiary = Violet400,
+    onTertiary = Slate950,
+    background = Slate950,
+    onBackground = Slate200,
+    surface = Slate900,
+    onSurface = Slate200,
+    surfaceVariant = Slate800,
+    onSurfaceVariant = Slate400,
+    surfaceTint = Indigo400,
+    inverseSurface = Slate200,
+    inverseOnSurface = Slate950,
+    error = Red400,
+    onError = Slate950,
+    errorContainer = RedContainer,
+    outline = Slate700,
+    outlineVariant = Slate800,
+    scrim = Slate950,
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
-)
+/** Семантические цвета (run/warn/error/info/thinking) — доступ из Compose через [LocalSemanticColors]. */
+val LocalSemanticColors = staticCompositionLocalOf { DefaultSemanticColors }
 
 @Composable
 fun AgentsClientTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
-    content: @Composable () -> Unit
+    content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
     MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+        colorScheme = AgentsClientDarkColors,
+        typography = AppTypography,
+    ) {
+        CompositionLocalProvider(LocalSemanticColors provides DefaultSemanticColors) {
+            content()
+        }
+    }
 }

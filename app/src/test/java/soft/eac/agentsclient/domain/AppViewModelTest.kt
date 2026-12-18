@@ -1,0 +1,167 @@
+package soft.eac.agentsclient.domain
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import soft.eac.agentsclient.data.model.ContextMeta
+import soft.eac.agentsclient.data.model.CliMsg
+import soft.eac.agentsclient.data.model.ServerMsg
+import soft.eac.agentsclient.data.net.MultiagentsApi
+import soft.eac.agentsclient.data.net.RestClient
+import soft.eac.agentsclient.data.repo.AppStateStore
+import soft.eac.agentsclient.data.repo.SendOutcome
+import soft.eac.agentsclient.data.repo.WsSender
+
+/**
+ * Тесты AppViewModel-фасада: фейковый WsClientPort записывает исходящие CliMsg;
+ * REST не дёргается (refreshContextSizes в этих тестах не вызывается). Скоуп — Unconfined,
+ * чтобы подписки VM (incoming/reconnects/receipts) работали синхронно с runBlocking.
+ */
+class AppViewModelTest {
+
+    private lateinit var scope: CoroutineScope
+    private lateinit var port: FakePort
+    private lateinit var store: AppStateStore
+    private lateinit var vm: AppViewModel
+
+    @Before
+    fun setUp() {
+        scope = CoroutineScope(Dispatchers.Unconfined)
+        port = FakePort()
+        // REST-порт никуда не ведёт; contextMessages/contextSizes здесь не используются.
+        val api = MultiagentsApi(RestClient({ "http://127.0.0.1:9" }, { null }))
+        store = AppStateStore(api, WsSender { msg -> port.send(msg); SendOutcome(delivered = true) }, scope)
+        vm = AppViewModel(store, port, api, scope)
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+    }
+
+    // ---------- фикстуры и хелперы ----------
+
+    private val ctx = ContextMeta(id = "c1", name = "Ctx", createdAt = 0, activeAgentId = "a1")
+
+    /** Дождаться условия (Unconfined-коллекторы + SharedFlow требуют хотя бы одного yield). */
+    private suspend fun awaitUntil(predicate: () -> Boolean): Boolean =
+        withTimeoutOrNull(2_000) { while (!predicate()) delay(10) } != null
+
+    private fun activateContext() {
+        store.onWsMessage(ServerMsg.ContextLoadedMsg(context = ctx, messages = emptyList()))
+    }
+
+    // ---------- selectContext ----------
+
+    @Test
+    fun `selectContext отправляет load_context`() {
+        vm.selectContext("c1")
+        val load = port.sent.filterIsInstance<CliMsg.LoadContext>().single()
+        assertEquals("c1", load.ctxId)
+    }
+
+    // ---------- sendText ----------
+
+    @Test
+    fun `sendText отправляет message с текстом и активным ctxId`() = runBlocking {
+        activateContext()
+        vm.sendText("привет")
+        val msg = port.sent.filterIsInstance<CliMsg.Message>().single()
+        assertEquals("c1", msg.ctxId)
+        assertEquals("привет", msg.text)
+    }
+
+    @Test
+    fun `sendText не отправляет пустой текст и текст без активного контекста`() {
+        vm.sendText("   ")
+        assertTrue(port.sent.isEmpty())
+        activateContext()
+        vm.sendText("ok") // валидный — для контраста
+        assertEquals(1, port.sent.size)
+    }
+
+    @Test
+    fun `sentState SENT до message_received и IDLE после`() = runBlocking {
+        activateContext()
+        vm.sendText("привет")
+        assertEquals(SentState.SENT, vm.sentState.value)
+        store.onWsMessage(ServerMsg.MessageReceivedMsg(ctxId = "c1"))
+        assertTrue(awaitUntil { vm.sentState.value == SentState.IDLE })
+    }
+
+    // ---------- abortCurrentRun ----------
+
+    @Test
+    fun `abortCurrentRun отправляет abort с активным ctxId`() {
+        activateContext()
+        vm.abortCurrentRun()
+        val abort = port.sent.filterIsInstance<CliMsg.Abort>().single()
+        assertEquals("c1", abort.ctxId)
+    }
+
+    @Test
+    fun `abortCurrentRun без активного контекста ничего не шлёт`() {
+        vm.abortCurrentRun()
+        assertTrue(port.sent.isEmpty())
+    }
+
+    // ---------- runnings через стор ----------
+
+    @Test
+    fun `run_start обновляет runnings, run_end очищает`() = runBlocking {
+        store.onWsMessage(ServerMsg.RunStartMsg(ctxId = "c1", agentId = "a2"))
+        assertEquals("a2", vm.runnings.value["c1"])
+        store.onWsMessage(ServerMsg.RunEndMsg(ctxId = "c1", agentId = "a2"))
+        assertNull(vm.runnings.value["c1"])
+    }
+
+    @Test
+    fun `reconnect отправляет load_context активного контекста`() = runBlocking {
+        activateContext()
+        port.emitReconnect()
+        assertTrue(awaitUntil { port.sent.any { it is CliMsg.LoadContext && it.ctxId == "c1" } })
+    }
+
+    // ---------- фейковый порт ----------
+
+    private class FakePort : WsClientPort {
+        val sent = mutableListOf<CliMsg>()
+
+        private val _incoming = MutableSharedFlow<ServerMsg>(extraBufferCapacity = 64)
+        override val incoming: SharedFlow<ServerMsg> = _incoming.asSharedFlow()
+
+        private val _reconnectEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
+        override val reconnectEvents: SharedFlow<Unit> = _reconnectEvents.asSharedFlow()
+
+        private val _connection = MutableStateFlow(WsConnState.CONNECTED)
+        override val connection: StateFlow<WsConnState> = _connection.asStateFlow()
+
+        override fun send(msg: CliMsg): WsSendResult {
+            sent += msg
+            return WsSendResult(delivered = true, evictedOlder = false)
+        }
+
+        fun emit(msg: ServerMsg) {
+            _incoming.tryEmit(msg)
+        }
+
+        fun emitReconnect() {
+            _reconnectEvents.tryEmit(Unit)
+        }
+    }
+}
