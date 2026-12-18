@@ -43,10 +43,30 @@ class PlansRepo(
         steps = emptyList()
     )
 
-    /** Инициализация заглушек из context.json (событие WS `contexts`). */
+    /**
+     * Инициализация из context.json (событие WS `contexts`).
+     * Ревью 19 дек (B-M3): НЕ затираем уже загруженный план заглушкой «Загрузка…» —
+     * существующее состояние сохраняем, а перезагруженный план переспрашиваем у сервера
+     * (план мог поменяться на сервере между событиями). Новые контексты получают заглушки.
+     */
     fun initFromContexts(contexts: List<ContextMeta>) {
-        _plans.value = contexts.filter { it.activePlanId != null }
-            .associate { it.id to stubPlan(it.activePlanId!!) }
+        val toReload = mutableListOf<String>()
+        _plans.update { current ->
+            val next = LinkedHashMap<String, Plan?>()
+            for (c in contexts) {
+                val pid = c.activePlanId ?: continue
+                val existing = current[c.id]
+                if (existing != null) {
+                    // План уже есть в состоянии (загружен или заглушка) — сохраняем, ниже refetch.
+                    next[c.id] = existing
+                    toReload += c.id
+                } else {
+                    next[c.id] = stubPlan(pid)
+                }
+            }
+            next
+        }
+        toReload.forEach { reload(it) }
     }
 
     /** Заглушка + асинхронная загрузка активного плана контекста (context_loaded). */
