@@ -137,13 +137,19 @@ data class ProviderModelsResponse(
 /** Один инструмент внутри группы инструментов pi (server/src/api/tools.ts; api-types.ts: ToolsGroupsResponse). */
 @Serializable
 data class ToolNameRef(
-    val name: String
+    val name: String,
+    val description: String? = null
 )
 
-/** Группа инструментов pi (server/src/api/tools.ts). */
+/**
+ * Группа инструментов pi (runner.ts groupPiTools: { id, title, tools }).
+ * WP-4.1: модель исправлена с `name` на серверный контракт — GET /api/tools отдаёт
+ * группы с ключами id/title (группирует runner.groupPiTools: builtin/mcp/gitlab/subagents/other).
+ */
 @Serializable
 data class ToolGroup(
-    val name: String,
+    val id: String,
+    val title: String,
     val tools: List<ToolNameRef> = emptyList()
 )
 

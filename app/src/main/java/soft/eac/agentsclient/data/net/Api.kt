@@ -58,6 +58,17 @@ class MultiagentsApi(private val rest: RestClient) {
         rest.putJson("/api/agents/${enc(id)}", encode(body))
     }
 
+    /**
+     * PUT /api/agents/:id с телом-патчем «как есть» (Known issue #1 из results-wp-1.2.md §5):
+     * encode() рекурсивно опускает null, поэтому явный сброс model/thinkingLevel (сервер
+     * agents.ts: `model !== undefined && null` → delete cfg.model) через [UpdateAgentBody]
+     * не проходит. Здесь patch сериализуется без фильтрации — JsonNull-ключи уходят в запрос.
+     * Тело строит UI-слой (dirty-diff AgentPatchBuilder): только изменённые поля, сбросы — JsonNull.
+     */
+    suspend fun updateAgentRaw(id: String, patch: JsonObject) {
+        rest.putJson("/api/agents/${enc(id)}", patch)
+    }
+
     // ---------- contexts (метаданные и сообщения; список контекстов — только WS) ----------
 
     suspend fun contextMeta(id: String): ContextInfo = getDecoded("/api/contexts/${enc(id)}")
@@ -101,9 +112,8 @@ class MultiagentsApi(private val rest: RestClient) {
 
     suspend fun tools(): ToolGroupsResponse = getDecoded("/api/tools")
 
-    suspend fun refreshTools() {
-        rest.postJson("/api/tools/refresh", null)
-    }
+    /** POST /api/tools/refresh — принудительный перезапрос списка pi-инструментов; отдаёт свежие группы. */
+    suspend fun refreshTools(): ToolGroupsResponse = postDecoded("/api/tools/refresh")
 
     // ---------- sessions ----------
 

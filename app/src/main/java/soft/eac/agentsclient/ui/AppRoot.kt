@@ -47,6 +47,7 @@ import soft.eac.agentsclient.domain.AppViewModel
 import soft.eac.agentsclient.domain.WsClientBridge
 import soft.eac.agentsclient.ui.chat.ChatScreen
 import soft.eac.agentsclient.ui.chat.SidebarContent
+import soft.eac.agentsclient.ui.agents.AgentsScreen
 import soft.eac.agentsclient.ui.nav.Routes
 
 /**
@@ -117,7 +118,12 @@ fun AppRoot(
                         onMenuClick = { uiScope.launch { drawerState.open() } },
                     )
                 }
-                composable(Routes.AGENTS) { ScreenStub("Агенты") }
+                composable(Routes.AGENTS) {
+                    AgentsScreen(
+                        viewModel = viewModel,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
                 composable(Routes.SKILLS) { ScreenStub("Навыки") }
                 composable(Routes.SETTINGS) { ScreenStub("Настройки") }
             }

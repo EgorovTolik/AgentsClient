@@ -13,9 +13,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import soft.eac.agentsclient.data.model.AgentDetail
 import soft.eac.agentsclient.data.model.CliMsg
 import soft.eac.agentsclient.data.model.Plan
 import soft.eac.agentsclient.data.model.StepStatus
+import soft.eac.agentsclient.data.model.ToolGroupsResponse
 import soft.eac.agentsclient.data.model.WsFile
 import soft.eac.agentsclient.data.net.MultiagentsApi
 import soft.eac.agentsclient.data.repo.AppStateStore
@@ -252,6 +255,38 @@ class AppViewModel(
     fun setStepStatus(stepId: String, status: StepStatus) {
         val ctxId = store.activeCtxId.value ?: return
         store.setPlanStepStatus(ctxId, stepId, status)
+    }
+
+    // ---------- Агенты (WP-4.1) ----------
+
+    private val _tools = MutableStateFlow<ToolGroupsResponse?>(null)
+
+    /** Список групп pi-инструментов (GET /api/tools); null — ещё не загружен/ошибка. Кэш в VM. */
+    val tools: StateFlow<ToolGroupsResponse?> = _tools.asStateFlow()
+
+    /**
+     * Ленивая загрузка pi-инструментов при первом входе на экран #/agents: кэш в VM
+     * (повторный вызов — no-op). Ошибку гасит экран (секция инструментов просто пустеет,
+     * как web console.warn в AgentEditor.tsx).
+     */
+    suspend fun ensureTools(): ToolGroupsResponse? {
+        _tools.value?.let { return it }
+        return runCatching { api.tools() }.getOrNull()?.also { _tools.value = it }
+    }
+
+    /** Принудительный перезапрос pi-инструментов (web refreshTools: POST /api/tools/refresh). */
+    suspend fun reloadTools(): Result<ToolGroupsResponse> =
+        runCatching { api.refreshTools() }.onSuccess { _tools.value = it }
+
+    /** Детали агента (GET /api/agents/:id/detail). */
+    suspend fun agentDetail(id: String): AgentDetail = api.agentDetail(id)
+
+    /**
+     * PUT /api/agents/:id патчем «как есть» (updateAgentRaw; dirty-diff строит AgentPatchBuilder).
+     * Успех подтверждается серверным WS-событием agents → store.agents обновится сам.
+     */
+    suspend fun saveAgentPatch(id: String, patch: JsonObject) {
+        api.updateAgentRaw(id, patch)
     }
 
     /** Перечитать размеры контекстов (заготовка для drawer; ошибки — тосты в волне 2). */
