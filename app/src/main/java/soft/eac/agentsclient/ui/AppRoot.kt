@@ -60,6 +60,7 @@ import soft.eac.agentsclient.ui.chat.SidebarContent
 import soft.eac.agentsclient.ui.agents.AgentsScreen
 import soft.eac.agentsclient.ui.learning.LearningDetailScreen
 import soft.eac.agentsclient.ui.learning.LearningScreen
+import soft.eac.agentsclient.ui.mistakes.MistakesScreen
 import soft.eac.agentsclient.ui.nav.Routes
 import soft.eac.agentsclient.ui.settings.SettingsScreen
 import soft.eac.agentsclient.ui.skills.SkillsScreen
@@ -194,6 +195,15 @@ fun AppRoot(
                             viewModel = viewModel,
                             agentId = agentId,
                             sessionId = sessionId,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    // ---------- Работа над ошибками (WP-6.2; web #/mistakes/:ctxId) ----------
+                    composable(Routes.MISTAKES) { entry ->
+                        val ctxId = entry.arguments?.getString(Routes.ARG_CTX_ID).orEmpty()
+                        MistakesScreen(
+                            viewModel = viewModel,
+                            analyzedCtxId = ctxId,
                             onBack = { navController.popBackStack() },
                         )
                     }

@@ -243,10 +243,16 @@ MessageRow+InputArea поверх общего стора, load_context по WS;
 с ws-types.ts:180); web api.ts без поля — расхождение на стороне веба (задокументировано).
 Тесты +14. Отчёт: flow-ai/results-wp-6.1-learning.md.
 
-### WP-6.2. Mistakes (MistakesPage) — `pending`
-- Роут `#/mistakes/:ctxId`: слева read-only история анализируемого контекста (SimpleChat),
-  справа FlowManagerChat — синтетический ctx через POST /api/mistakes/sessions (find-or-create,
-  in-flight дедуп), отправка message на ctxId сессии, подписка на общий WS с фильтрацией.
+### WP-6.2. Mistakes (MistakesPage) — `done` (шаг B фазы 6)
+_Итог:_ `ui/mistakes/MistakesScreen.kt` — роут mistakes/{ctxId}; TabRow «История задачи /
+Анализ ошибок» (мобильная раскладка); панель A read-only история анализируемого контекста
+(REST, фильтр flow-manager); панель B чат сессии: find-or-create POST /api/mistakes/sessions
+(in-flight дедуп Deferred-картой по analyzedCtxId), REST-история при found=true, общий WS
+фильтр по ctxId сессии (vm.wsIncoming), sentPending-guard; ошибка → тост + retry.
+Kebab «Общий анализ» в drawer активирован. VM: ensureMistakesSession/sendMistakesMessage/
+abortMistakesRun/contextInfo/contextHistory. Тесты MistakesSessionUtilsTest 14 (включая
+параллельный дедуп). Итого проекта: **248/248 тестов + lint зелёные**.
+Отчёт: flow-ai/results-wp-6.2-mistakes.md.
 
 ## Сквозные правила
 

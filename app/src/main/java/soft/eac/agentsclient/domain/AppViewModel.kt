@@ -3,8 +3,10 @@ package soft.eac.agentsclient.domain
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,8 +18,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import soft.eac.agentsclient.data.model.AgentDetail
+import soft.eac.agentsclient.data.model.ChatMessage
 import soft.eac.agentsclient.data.model.CliMsg
+import soft.eac.agentsclient.data.model.ContextInfo
 import soft.eac.agentsclient.data.model.CreateSkillBody
+import soft.eac.agentsclient.data.model.MistakesSession
+import soft.eac.agentsclient.data.model.ServerMsg
 import soft.eac.agentsclient.data.model.SkillBody
 import soft.eac.agentsclient.data.model.SkillDetail
 import soft.eac.agentsclient.data.model.SkillInfo
@@ -71,6 +77,11 @@ class AppViewModel(
      * Инъектируемо для тестов (виртуальный «clock» без глобального delay); в продакшене — delay.
      */
     private val watchdogWait: suspend () -> Unit = { delay(SENT_ACK_TIMEOUT_MS) },
+    /**
+     * Fetcher find-or-create сессии «Работы над ошибками» (POST /api/mistakes/sessions).
+     * Инъектируем ради JVM-теста in-flight дедупа: два параллельных вызова = один fetch.
+     */
+    private val mistakesSessionFetch: suspend (String) -> MistakesSession = { api.mistakesSession(it) },
 ) : ViewModel() {
 
     companion object {
@@ -432,6 +443,88 @@ class AppViewModel(
                 // Ошибка REST при заготовке молча игнорируется: тосты — волна 2.
         }
     }
+
+    // ---------- Работа над ошибками (WP-6.2; web MistakesPage.tsx + hooks/useFlowManagerApi.ts) ----------
+
+    /** Мьютекс карты in-flight дедупа создания сессий. */
+    private val mistakesInFlightLock = Any()
+
+    /** Карта in-flight Deferred по ключу [mistakesDedupKey] (см. [ensureMistakesSession]). */
+    private val mistakesInFlight = mutableMapOf<String, Deferred<Result<MistakesSession>>>()
+
+    /**
+     * In-flight find-or-create на analyzedCtxId (зеркало sessionPromiseRef в
+     * useFlowManagerApi.ts + серверный inFlight-кэш в server/src/api/mistakes.ts):
+     * повторный вход на том же ctxId переиспользует Deferred первого вызова —
+     * второй POST не отправляется. Результат — [Result] (ошибки 4xx/5xx показывает экран).
+     */
+    suspend fun ensureMistakesSession(analyzedCtxId: String): Result<MistakesSession> {
+        val id = analyzedCtxId.trim()
+        val key = mistakesDedupKey(id)
+        val deferred = synchronized(mistakesInFlightLock) {
+            mistakesInFlight[key] ?: scope.async { runCatching { mistakesSessionFetch(id) } }
+                .also { d ->
+                    mistakesInFlight[key] = d
+                    d.invokeOnCompletion {
+                        synchronized(mistakesInFlightLock) {
+                            if (mistakesInFlight[key] === d) mistakesInFlight.remove(key)
+                        }
+                    }
+                }
+        }
+        val result = deferred.await()
+        // Страховка от гонки «завершился до регистрации обработчика» (Unconfined-тесты).
+        synchronized(mistakesInFlightLock) {
+            if (mistakesInFlight[key] === deferred) mistakesInFlight.remove(key)
+        }
+        return result
+    }
+
+    /**
+     * Отправить сообщение в контекст mistakes-сессии ЯВНЫМ ctxId (web handleFlowSend:
+     * общий сокет/api.send, не активный контекст главного чата). Тосты offline/evicted —
+     * те же константы, что у [sendText]; watchdog композера здесь не армится — pending-guard
+     * ведёт экран по assistant_end/message_received сессии (как web flowSentText).
+     *
+     * @return результат отправки (delivered/evictedOlder) либо null — no-op (пустой ввод).
+     */
+    fun sendMistakesMessage(
+        sessionCtxId: String,
+        text: String,
+        attachments: List<Attachment> = emptyList(),
+    ): WsSendResult? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() && attachments.isEmpty()) return null
+        val result = ws.send(
+            CliMsg.Message(
+                ctxId = sessionCtxId,
+                text = trimmed.ifEmpty { FILE_ONLY_TEXT },
+                files = attachments.takeIf { it.isNotEmpty() }?.map { WsFile(it.filename, it.base64Content) },
+            )
+        )
+        // offline-guard как в sendText (WP-R2b/D1): сообщение уходит через outbox при реконнекте.
+        if (!result.delivered && !result.evictedOlder) _notices.tryEmit(NOTICE_OFFLINE_QUEUED)
+        if (result.evictedOlder) _notices.tryEmit(NOTICE_OUTBOX_EVICTED)
+        return result
+    }
+
+    /** Прервать запуск на ctxId сессии Mistakes (web onAbort: ctxId сессии ?? analyzedCtxId). */
+    fun abortMistakesRun(ctxId: String) {
+        ws.send(CliMsg.Abort(ctxId))
+    }
+
+    /**
+     * Общий входящий поток серверных сообщений — экран Mistakes фильтрует его по ctxId
+     * сессии (web useFlowManagerApi: api.subscribe + msg.ctxId !== sessionId → return).
+     * Стор игнорирует события чужого ctx, так что двойная подписка безопасна.
+     */
+    val wsIncoming: SharedFlow<ServerMsg> get() = ws.incoming
+
+    /** Метаданные анализируемого контекста (GET /api/contexts/:id; web getJSON в MistakesPage). */
+    suspend fun contextInfo(id: String): ContextInfo = api.contextMeta(id)
+
+    /** История сообщений контекста через REST (GET /api/contexts/:id/messages). */
+    suspend fun contextHistory(id: String): List<ChatMessage> = api.contextMessages(id)
 
     // ---------- Закрытие графа (сетевой клиент создаёт фабрика AppRoot) ----------
 

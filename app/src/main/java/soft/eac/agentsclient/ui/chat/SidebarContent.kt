@@ -284,7 +284,8 @@ fun SidebarContent(
                                 val url = archiveStatuses[ctx.id]?.url
                                 if (url != null) onToast("Архив: $url") else viewModel.prepareArchive(ctx.id)
                             },
-                            onGeneralAnalysis = { onToast("Экран анализа — фаза 6") },
+                            // WP-6.2: «Общий анализ» → MistakesPage-экран (web: #/mistakes/:ctxId).
+                            onGeneralAnalysis = { onNavigate(Routes.mistakes(ctx.id)) },
                             onDeleteRequest = { deleteTarget = ctx },
                         )
                     }

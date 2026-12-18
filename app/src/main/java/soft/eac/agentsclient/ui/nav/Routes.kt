@@ -28,4 +28,13 @@ object Routes {
     fun trainingAgent(agentId: String): String = "training/$agentId"
 
     fun trainingDetail(agentId: String, sessionId: String): String = "training/$agentId/$sessionId"
+
+    // ---------- Работа над ошибками (WP-6.2; web App.tsx: route.startsWith("#/mistakes/")) ----------
+
+    /** Экран «Работа над ошибками» анализируемого контекста (#/mistakes/:ctxId). */
+    const val MISTAKES = "mistakes/{ctxId}"
+
+    const val ARG_CTX_ID = "ctxId"
+
+    fun mistakes(ctxId: String): String = "mistakes/$ctxId"
 }
