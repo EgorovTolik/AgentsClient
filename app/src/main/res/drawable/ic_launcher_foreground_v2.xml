@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Вариант 2: монограмма «A» (Agents) из толстых штрихов с узлами-агентами в вершинах —
+  белый силуэт на тёмном Slate. Safe-zone ~66dp; контент 30..78 по 108dp-вольтпорту.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Буква «A»: две ножки и перекладина. -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:pathData="M54,32 L38,74 M54,32 L70,74 M42.6,62 L65.4,62" />
+
+    <!-- Узлы-агенты в вершинах буквы (Indigo400). -->
+    <path
+        android:fillColor="#FF818CF8"
+        android:pathData="M48.5,32 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+    <path
+        android:fillColor="#FF818CF8"
+        android:pathData="M32.5,74 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+    <path
+        android:fillColor="#FF818CF8"
+        android:pathData="M64.5,74 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+</vector>

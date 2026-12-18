@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Вариант 2: монограмма «A» (Agents) из толстых штрихов с узлами-агентами в вершинах —
-  белый силуэт на тёмном Slate. Safe-zone ~66dp; контент 30..78 по 108dp-вольтпорту.
+  Вариант 3: «орбита агентов» — центральный хаб-координатор и три узла-агента на орбитальном
+  кольце с лучами связи (multiagents как рой согласованных агентов). Safe-zone ~66dp.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -9,21 +9,38 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Буква «A»: две ножки и перекладина. -->
+    <!-- Орбитальное кольцо r=20 вокруг центра (54,54), полупрозрачное белое. -->
     <path
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="7"
-        android:strokeLineCap="round"
-        android:pathData="M54,32 L38,74 M54,32 L70,74 M42.6,62 L65.4,62" />
+        android:strokeAlpha="0.4"
+        android:strokeWidth="2"
+        android:pathData="M34,54 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0 Z" />
 
-    <!-- Узлы-агенты в вершинах буквы (Indigo400). -->
+    <!-- Лучи хаб → агенты. -->
     <path
-        android:fillColor="#FF818CF8"
-        android:pathData="M48.5,32 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.9"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M54,54 L54,34 M54,54 L36.7,64 M54,54 L71.3,64" />
+
+    <!-- Агент-спутник: верх (Indigo200). -->
     <path
-        android:fillColor="#FF818CF8"
-        android:pathData="M32.5,74 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+        android:fillColor="#FFC7D2FE"
+        android:pathData="M49,34 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 Z" />
+
+    <!-- Агент-спутник: лево-низ (Indigo200). -->
     <path
-        android:fillColor="#FF818CF8"
-        android:pathData="M64.5,74 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+        android:fillColor="#FFC7D2FE"
+        android:pathData="M31.7,64 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 Z" />
+
+    <!-- Агент-спутник: право-низ (Indigo200). -->
+    <path
+        android:fillColor="#FFC7D2FE"
+        android:pathData="M66.3,64 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 Z" />
+
+    <!-- Центральный хаб-координатор r=7.5, белый. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M46.5,54 a7.5,7.5 0 1,0 15,0 a7.5,7.5 0 1,0 -15,0 Z" />
 </vector>
