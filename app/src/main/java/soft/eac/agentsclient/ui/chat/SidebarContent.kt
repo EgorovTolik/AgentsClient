@@ -223,8 +223,8 @@ fun SidebarContent(
     val groups = remember(contexts) { groupContextsByDay(contexts) }
 
     // Pull-to-refresh списка контекстов: CliMsg.list_contexts → сервер шлёт полный `contexts`.
-    // Пока сервер не рассылает context_created другим сокетам (спека в
-    // docs/server-proposals/context-created-broadcast.md), это ручной способ синка.
+    // Межклиентский синк уже покрывается рассылкой context_created с origin
+    // (server index.ts → broadcastExcept); pull-to-refresh оставлен как ручной рефреш.
     val refreshScope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
 
@@ -389,7 +389,7 @@ fun SidebarContent(
     }
 
     // Диалог переименования (⋮-меню → «Переименовать»): поле ввода + Отмена/Переименовать.
-    renameTarget?.let { _ ->
+    if (renameTarget != null) {
         val focusRequester = remember { FocusRequester() }
         AlertDialog(
             onDismissRequest = { renameTarget = null },

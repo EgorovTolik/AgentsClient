@@ -145,7 +145,8 @@ fun ConnectScreen(
                         val result = ServerCheck.check(url, tokenState.text.toString())
                         checking = false
                         if (result.ok) {
-                            onSaved(url.trim().trimEnd('/'), tokenState.text.toString().trim())                        } else {
+                            onSaved(url.trim().trimEnd('/'), tokenState.text.toString().trim())
+                        } else {
                             error = result.message
                         }
                     }

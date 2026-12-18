@@ -264,9 +264,9 @@ class AppViewModel(
 
     /**
      * Ручное обновление списка контекстов (pull-to-refresh в drawer): сервер ответит
-     * событием `contexts`, стор заменит список целиком. Для синка между клиентами,
-     * пока сервер не рассылает context_created другим сокетам (см.
-     * docs/server-proposals/context-created-broadcast.md).
+     * событием `contexts`, стор заменит список целиком. Межклиентский синк покрывает
+     * рассылка context_created с origin (реализована на сервере, см.
+     * docs/server-proposals/context-created-broadcast.md); это — ручной рефреш.
      */
     fun refreshContexts() {
         ws.send(CliMsg.ListContexts)
