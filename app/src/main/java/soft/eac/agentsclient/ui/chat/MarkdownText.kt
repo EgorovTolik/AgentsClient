@@ -17,7 +17,9 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
@@ -106,10 +108,17 @@ private object ServerImageTransformer : ImageTransformer {
         val context = LocalPlatformContext.current
         val density = LocalDensity.current
         val dp = density.density * density.fontScale
+        // Декодный лимит в ленте (ревью 19 дек №7): Size.ORIGINAL держал в памяти картинку
+        // в полном разрешении на каждый пузырь. Cap ≈ ширина экрана ×1.25 (пузырь ≤85% ширины),
+        // FIT сохраняет пропорции; детальный просмотр (ImageViewer) по-прежнему ORIGINAl.
+        val screenWidthPx = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+        val capW = (screenWidthPx * 1.25f).toInt().coerceAtLeast(480)
         val painter = rememberAsyncImagePainter(
             ImageRequest.Builder(context)
                 .data(link)
-                .size(coil3.size.Size.ORIGINAL)
+                .size(coil3.size.Size(capW, capW * 3 / 2))
+                .scale(coil3.size.Scale.FIT)
+                .precision(coil3.size.Precision.INEXACT)
                 .build(),
         )
         val state by painter.state.collectAsState()

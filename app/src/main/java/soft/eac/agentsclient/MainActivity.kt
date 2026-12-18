@@ -18,8 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.ViewModelStoreOwner
-import okhttp3.OkHttpClient
-import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import soft.eac.agentsclient.data.settings.AppSettingsRepository
@@ -35,40 +34,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        installCoilWithAuth()
+        // Coil инициализируется один раз на процесс в AgentsClientApp (ревью 19 дек, A-M1).
         setContent {
             AgentsClientTheme {
                 RootApp(viewModelStoreOwner = this, settingsRepo = settingsRepo)
             }
         }
     }
-
-    /**
-     * Coil-синглтон с OkHttp-интерцептором X-Token: картинки `/api/files?…` в markdown
-     * идут через REST под auth (mobile-api-guide §3), без заголовка сервер отвечает 401
-     * и на месте изображения оставалась пустота.
-     */
-    private fun installCoilWithAuth() {
-        val ok = OkHttpClient.Builder()
-            .addInterceptor { chain ->
-                val t = soft.eac.agentsclient.data.net.AuthTokenHolder.token
-                val req = if (t.isNotBlank() && chain.request().header("X-Token") == null) {
-                    chain.request().newBuilder().header("X-Token", t).build()
-                } else {
-                    chain.request()
-                }
-                chain.proceed(req)
-            }
-            .build()
-        coil3.SingletonImageLoader.setUnsafe(
-            coil3.ImageLoader.Builder(this)
-                .components {
-                    add(OkHttpNetworkFetcherFactory(ok))
-                }
-                .build(),
-        )
-    }
 }
+
 
 /**
  * Корневой экран: пока подключение не настроено — ConnectScreen; после сохранения —
@@ -82,10 +56,12 @@ fun RootApp(
     val settings by settingsRepo.settings.collectAsStateWithLifecycle(
         initialValue = null,
     )
-    // Токен для Coil-интерцептора (картинки /api/files под auth): обновляем на каждый
-    // срез настроек, включая bootstrap-ротацию.
-    LaunchedEffect(settings?.token) {
+    // Токен и origin сервера для Coil-интерцептора (X-Token только «наш» хост,
+    // ревью 19 дек №6): обновляем на каждый срез настроек, включая bootstrap-ротацию.
+    LaunchedEffect(settings?.serverUrl, settings?.token) {
         soft.eac.agentsclient.data.net.AuthTokenHolder.token = settings?.token.orEmpty()
+        soft.eac.agentsclient.data.net.AuthTokenHolder.serverOrigin =
+            settings?.serverUrl?.toHttpUrlOrNull()
     }
     // Пока DataStore не прогрет — пустой экран (избегаем мигания ConnectScreen).
     if (settings == null) return
