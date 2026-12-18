@@ -92,14 +92,22 @@ fun RootApp(
 
     // «Токен мёртв» (reauth-bootstrap 401) — показываем ConnectScreen с ошибкой.
     var authRejected by remember { mutableStateOf(false) }
-
-    var showConnect by remember { mutableStateOf(!settings!!.isConfigured || authRejected) }
     val scope = rememberCoroutineScope()
 
-    // После успешного повторного сохранения из connect-экрана authRejected сброшен —
-    // если настройки настроены, вернуться в приложение.
-    LaunchedEffect(authRejected, settings?.isConfigured) {
-        if (!authRejected && showConnect && settings?.isConfigured == true) showConnect = false
+    // Экран подключения ПРОИЗВОДЕН от настроек (фидбек владельца 19 дек — logout):
+    // креды пропали (выход из подключения / внешняя очистка DataStore) → isConfigured=false
+    // → ConnectScreen сразу. Раньше showConnect был однократно инициализируемым состоянием,
+    // и после потери кредов приложение оставалось в «неверном состоянии» (AppRoot с пустым
+    // URL, куда не попасть обратно на авторизацию). После пересохранения из connect-экрана
+    // showConnect переключится сам, когда запись в DataStore завершится.
+    val showConnect = authRejected || !settings!!.isConfigured
+
+    /** Выход: сначала рвём сетевой граф VM (onCleared — WS/REST-сокеты), затем стираем креды. */
+    fun onLogout() {
+        scope.launch {
+            viewModelStoreOwner.viewModelStore.clear()
+            settingsRepo.clearConnection()
+        }
     }
 
     // Insets-дубль убран: здесь НЕ было внешнего Scaffold — раньше его systemBars-padding
@@ -119,7 +127,10 @@ fun RootApp(
                     .safeDrawingPadding(),
             ) {
                 ConnectScreen(
-                    defaultUrl = AppSettingsRepository.DEFAULT_SERVER_URL,
+                    defaultUrl = BuildConfig.DEFAULT_SERVER_URL.ifBlank {
+                        // Фоллбэк без local.properties — общий LAN-дефолт.
+                        AppSettingsRepository.DEFAULT_SERVER_URL
+                    },
                     initialUrl = settings!!.serverUrl,
                     initialToken = settings!!.token.ifBlank {
                         // Дефолтный токен из local.properties (BuildConfig) — только на машине
@@ -129,8 +140,8 @@ fun RootApp(
                     errorText = if (authRejected) TOKEN_REJECTED_MESSAGE else null,
                     onSaved = { url, token ->
                         authRejected = false
+                        // showConnect flipится автоматически после записи в DataStore.
                         scope.launch { settingsRepo.save(url, token) }
-                        showConnect = false
                     },
                 )
             }
@@ -143,6 +154,7 @@ fun RootApp(
                 AppRoot(
                     viewModelStoreOwner = viewModelStoreOwner,
                     settingsRepo = settingsRepo,
+                    onLogout = ::onLogout,
                 )
             }
         }

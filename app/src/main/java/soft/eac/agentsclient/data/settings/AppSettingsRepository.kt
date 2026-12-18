@@ -45,4 +45,16 @@ class AppSettingsRepository(private val context: Context) {
             prefs[KEY_AUTH_TOKEN] = token.trim()
         }
     }
+
+    /**
+     * Выход из подключения: удалить сохранённые адрес и токен (фидбек владельца 19 дек).
+     * После записи [settings] эмитит пустой срез → isConfigured=false → RootApp показывает
+     * экран подключения. История чатов на сервере не затрагивается.
+     */
+    suspend fun clearConnection() {
+        context.settingsDataStore.edit { prefs ->
+            prefs.remove(KEY_SERVER_URL)
+            prefs.remove(KEY_AUTH_TOKEN)
+        }
+    }
 }

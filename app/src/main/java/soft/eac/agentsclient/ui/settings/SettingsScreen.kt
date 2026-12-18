@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -83,6 +85,8 @@ import soft.eac.agentsclient.ui.theme.LocalSemanticColors
 fun SettingsScreen(
     viewModel: AppViewModel,
     onBack: () -> Unit,
+    /** Выход из подключения: стереть креды и вернуться на экран подключения (фидбек 19 дек). */
+    onLogout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -204,6 +208,9 @@ fun SettingsScreen(
     }
     BackHandler { guard(onBack) }
 
+    // ---------- Выход из подключения (logout) ----------
+    var showLogoutConfirm by remember { mutableStateOf(false) }
+
     // ---------- Сброс сессий ----------
     suspend fun doResetSessions() {
         resetting = true
@@ -261,9 +268,37 @@ fun SettingsScreen(
                     onFormChange = ::setForm,
                     onRefreshSessions = { scope.launch { refreshSessions() } },
                     onResetRequest = { showResetConfirm = true },
+                    onLogoutRequest = { guard { showLogoutConfirm = true } },
                 )
             }
         }
+    }
+
+    // Confirm выхода из подключения: последствия + возврат на экран подключения.
+    if (showLogoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirm = false },
+            title = { Text("Выйти из подключения?") },
+            text = {
+                Text(
+                    "Сохранённые адрес сервера и токен будут удалены с устройства — " +
+                        "появится экран подключения.\n\n" +
+                        "История чатов останется на сервере.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLogoutConfirm = false
+                    onLogout()
+                }) {
+                    Text("Выйти", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutConfirm = false }) { Text("Отмена") }
+            },
+        )
     }
 
     // Confirm «Есть несохранённые изменения» (уход с экрана при dirty).
@@ -341,6 +376,7 @@ private fun SettingsContent(
     onFormChange: ((SettingsFormData) -> SettingsFormData) -> Unit,
     onRefreshSessions: () -> Unit,
     onResetRequest: () -> Unit,
+    onLogoutRequest: () -> Unit,
 ) {
     val semantic = LocalSemanticColors.current
 
@@ -486,6 +522,23 @@ private fun SettingsContent(
                 },
                 onSelect = { mode -> onFormChange { it.copy(recoveryMode = mode) } },
             )
+        }
+
+        // ---------- Подключение (logout) ----------
+        SettingsSectionHeader("Подключение")
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Адрес сервера и токен хранятся в настройках приложения на этом устройстве.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            OutlinedButton(
+                onClick = onLogoutRequest,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = semantic.error),
+            ) {
+                Icon(Icons.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Выйти")
+            }
         }
 
         // ---------- Примечание ----------

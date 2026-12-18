@@ -41,6 +41,13 @@ android {
             "DEFAULT_SERVER_TOKEN",
             "\"${localProps["default.server.token"] ?: ""}\"",
         )
+        // Адрес сервера по умолчанию для prefill connect-экрана; фоллбэк — константа
+        // AppSettingsRepository.DEFAULT_SERVER_URL (общий LAN-дефолт владельца).
+        buildConfigField(
+            "String",
+            "DEFAULT_SERVER_URL",
+            "\"${localProps["default.server.url"] ?: "http://192.168.0.11:3000"}\"",
+        )
     }
 
     buildTypes {

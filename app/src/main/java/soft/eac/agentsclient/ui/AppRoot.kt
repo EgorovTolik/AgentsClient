@@ -110,6 +110,8 @@ private val BOTTOM_TABS = listOf(
 fun AppRoot(
     viewModelStoreOwner: ViewModelStoreOwner,
     settingsRepo: AppSettingsRepository,
+    /** Выход из подключения (Настройки → «Выйти»): стирает креды, RootApp → ConnectScreen. */
+    onLogout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val settings by settingsRepo.settings.collectAsStateWithLifecycle(initialValue = null)
@@ -293,6 +295,7 @@ fun AppRoot(
                         SettingsScreen(
                             viewModel = viewModel,
                             onBack = { navController.popBackStack() },
+                            onLogout = onLogout,
                         )
                     }
                     // ---------- Обучение (WP-6.1; web #/training/:agentId/:sessionId) ----------
