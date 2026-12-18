@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Вариант 7: маскот — «агент внутри пузыря»: робот-голова с антенной и глазами внутри
-  белого речевого пузыря клиента. Safe-zone ~66dp (контент 28..80).
+  Вариант 8: «цепочка handoff» — три агента-узла на диагонали, соединённые линиями передачи
+  с шевроном направления (протокол multiagents: handoff a → b → c). Safe-zone ~66dp.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -9,32 +9,34 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Белый речевой пузырь + хвост. -->
+    <!-- Линии цепочки между узлами. -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.95"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M37,62 L48.5,55.5 M59.5,49 L67,44.7" />
+
+    <!-- Шеврон направления (между вторым и третьим узлом). -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M55.5,44.5 L60.5,47.5 L57.5,52.5" />
+
+    <!-- Узел 1 (старт цепочки), r=5.5, белый. -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M41,30 H67 A11,11 0 0 1 78,41 V57 A11,11 0 0 1 67,68 H50 L38,78 L41,67 A11,11 0 0 1 30,57 V41 A11,11 0 0 1 41,30 Z" />
+        android:pathData="M31.5,62 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
 
-    <!-- Антенна агента. -->
+    <!-- Узел 2 (звено), r=5.5, Indigo200-акцент. -->
     <path
-        android:strokeColor="#FF4F46E5"
-        android:strokeWidth="2.6"
-        android:strokeLineCap="round"
-        android:pathData="M54,40 L54,34.5" />
-    <path
-        android:fillColor="#FF4F46E5"
-        android:pathData="M51.8,32.5 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
+        android:fillColor="#FFC7D2FE"
+        android:pathData="M48.5,52 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
 
-    <!-- Голова робота-агента: скруглённый квадрат 43..65 × 40..60, контур Indigo600. -->
+    <!-- Узел 3 (финал), r=5.5, белый. -->
     <path
-        android:strokeColor="#FF4F46E5"
-        android:strokeWidth="3.4"
-        android:pathData="M49,40 H59 A6,6 0 0 1 65,46 V54 A6,6 0 0 1 59,60 H49 A6,6 0 0 1 43,54 V46 A6,6 0 0 1 49,40 Z" />
-
-    <!-- Глаза. -->
-    <path
-        android:fillColor="#FF4F46E5"
-        android:pathData="M47.4,48.5 a2.7,2.7 0 1,0 5.4,0 a2.7,2.7 0 1,0 -5.4,0 Z" />
-    <path
-        android:fillColor="#FF4F46E5"
-        android:pathData="M55.2,48.5 a2.7,2.7 0 1,0 5.4,0 a2.7,2.7 0 1,0 -5.4,0 Z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M67,41.5 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
 </vector>
