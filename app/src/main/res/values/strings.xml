@@ -8,7 +8,7 @@
     <string name="connect_token_label">Токен (если включена авторизация)</string>
     <string name="connect_check">Проверить и сохранить</string>
     <string name="connect_save_anyway">Сохранить без проверки</string>
-    <string name="connect_hint">Для эмулятора Android адрес хост-машины — %1$s. Токен сервера берётся из его config.json (auth.token).</string>
+    <string name="connect_hint">Адрес сервера multiagents в вашей сети; %1$s — для локальной разработки. Токен берётся из config.json сервера (auth.token).</string>
 
     <!-- Главный экран (заглушка до WP-2.x) -->
     <string name="main_placeholder_title">Подключено к серверу</string>

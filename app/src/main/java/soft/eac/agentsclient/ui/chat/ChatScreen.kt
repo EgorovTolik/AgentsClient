@@ -1,12 +1,19 @@
 package soft.eac.agentsclient.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +23,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,24 +33,44 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,12 +87,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import android.content.ClipData
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -77,18 +104,23 @@ import soft.eac.agentsclient.domain.AppViewModel
 import soft.eac.agentsclient.domain.Attachment
 import soft.eac.agentsclient.domain.SentState
 import soft.eac.agentsclient.domain.WsConnState
+import soft.eac.agentsclient.ui.chat.rows.ChatListItem
 import soft.eac.agentsclient.ui.chat.rows.ChatRow
+import soft.eac.agentsclient.ui.chat.rows.buildChatListItems
 import soft.eac.agentsclient.ui.chat.rows.buildChatRows
 import soft.eac.agentsclient.ui.plans.PlanEditorModal
-import soft.eac.agentsclient.ui.plans.PlanStatusBadge
 import soft.eac.agentsclient.ui.theme.LocalSemanticColors
 
 /**
- * Экран чата: хедер с именем контекста и управлением запуском, список строк
- * ([buildChatRows] + MessageRow из ui/chat/MessageRow.kt, ⋮-меню в обёртке), панель [InputArea],
- * amber handoff-pending и sky chain_waiting баннеры, snackbar-тосты (composer/offline/
- * notifications; ошибки WS — глобальный overlay в AppRoot), 🔄-бейдж → модалка истории
- * восстановлений; ☰ открывает drawer (owner — [soft.eac.agentsclient.ui.AppRoot]).
+ * Экран чата (R2 §C.2 — messenger-паттерны): SmallTopAppBar с Menu-иконкой drawer,
+ * assist-chip плана «done/total» с иконкой Description, BadgedBox восстановлений
+ * (Restore → модалка истории), icon-кнопка Stop при running + subtitle «агент работает…»
+ * и тонкий LinearProgressIndicator под баром; лента с date-separator-чипами дней
+ * (buildChatListItems); long-press по строке → M3-меню (Копировать / Удалить историю)
+ * вместо permanent ⋮; scroll-to-bottom — SmallFAB у правого нижнего угла над input-баром
+ * (баннеры handoff/chain_waiting — sticky-зоной ВЫШЕ FAB); empty-state с Forum-иконкой
+ * и кнопкой «Новый чат». Панель [InputArea], snackbar-тосты (ошибки WS — глобальный
+ * overlay в AppRoot). ☰ открывает drawer (owner — [soft.eac.agentsclient.ui.AppRoot]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,14 +151,17 @@ fun ChatScreen(
     // Вложения не сериализуем (base64 большой) — живёт до перезапуска активити.
     var attachments by remember { mutableStateOf<List<Attachment>>(emptyList()) }
 
-    // Строки рендера + ⋮-меню (web ChatCore/MessageRow: Копировать / Удалить историю).
+    // Строки рендера + date-чипы смен дня (web ChatCore: day separators).
     val rows = remember(messages) { buildChatRows(messages) }
+    val listItems = remember(rows, messages) {
+        buildChatListItems(rows, timestampOf = { row -> messages.getOrNull(row.msgIndex)?.ts ?: 0L })
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     // Индекс raw-сообщения для confirm-dialog truncate_history (null — диалог закрыт).
     var truncateTarget by remember { mutableStateOf<Int?>(null) }
-    // Модалка истории восстановлений цепочки (🔄-бейдж в топбаре).
+    // Модалка истории восстановлений цепочки (BadgedBox Restore в топбаре).
     var showRecoveryHistory by remember { mutableStateOf(false) }
-    // Модалка редактора плана (📋-бейдж в топбаре; PlanEditorModal.tsx).
+    // Модалка редактора плана (assist-chip плана в топбаре; PlanEditorModal.tsx).
     var showPlanEditor by remember { mutableStateOf(false) }
 
     val nameOf: (String?) -> String = { id ->
@@ -135,10 +170,10 @@ fun ChatScreen(
     val runningAgentId = activeCtxId?.let { runnings[it] }
     val recoveryCount = activeCtxId?.let { recoveryCounts[it] } ?: 0
     val chainWaitingAgentId = activeCtxId?.let { waitingAgents[it] }
-    // Активный план контекста (PlansRepo); бейдж рендерится только при наличии шагов —
+    // Активный план контекста (PlansRepo); чип рендерится только при наличии шагов —
     // условие `planProgress &&` в ChatHeader.tsx (planProgressOf == null без шагов).
     val activePlan: Plan? = activeCtxId?.let { plans[it] }
-    val hasPlanSteps = activePlan?.let { PlanUtils.planProgressOf(it) } != null
+    val planProgress = activePlan?.let { PlanUtils.planProgressOf(it) }
 
     // Тосты композера (offline/evictedOlder/watchdog) + уведомления агента → Snackbar.
     // Ошибки WS (store.errors) здесь НЕ показываются: с WP-5.2 их ловит глобальный
@@ -163,7 +198,7 @@ fun ChatScreen(
         }
     }
 
-    // «У дна» с порогом 60dp — авто-скролл и кнопка «к последнему сообщению».
+    // «У дна» с порогом 60dp — авто-скролл и scroll-to-bottom FAB.
     val bottomThresholdPx = with(LocalDensity.current) { 60.dp.toPx() }
     val isNearBottom by remember {
         derivedStateOf {
@@ -205,60 +240,84 @@ fun ChatScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-                navigationIcon = {
-                    // ☰ — navigation-drawer со списком контекстов (владелец — AppRoot).
-                    IconButton(onClick = onMenuClick) {
-                        Text("☰", style = MaterialTheme.typography.titleMedium)
-                    }
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = activeCtx?.name ?: "Чат не выбран",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                        )
-                        runningAgentId?.let { agentId ->
-                            RunningIndicator(agentName = nameOf(agentId))
+            Column {
+                // В разрешённом material3 BOM 2026.02 однострочный вариант — сам `TopAppBar`
+                // (Small-варианты из M2-именования в билде отсутствуют; SmallTopAppBar нет).
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                    navigationIcon = {
+                        // ☰ — navigation-drawer со списком контекстов (владелец — AppRoot).
+                        IconButton(onClick = onMenuClick) {
+                            Icon(Icons.Filled.Menu, contentDescription = "Список контекстов")
                         }
-                    }
-                },
-                actions = {
-                    if (activePlan != null && hasPlanSteps) {
-                        // 📋-бейдж плана между именем контекста и 🔄 (ChatHeader.tsx).
-                        PlanStatusBadge(
-                            plan = activePlan,
-                            onClick = { showPlanEditor = true },
-                            modifier = Modifier.padding(end = 4.dp),
-                        )
-                    }
-                    if (recoveryCount > 0) {
-                        // 🔄-бейдж кликабелен → модалка истории восстановлений (RecoveryHistoryModal.tsx).
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier
-                                .padding(end = 4.dp)
-                                .clickable { showRecoveryHistory = true },
-                        ) {
+                    },
+                    title = {
+                        Column {
                             Text(
-                                text = "🔄 $recoveryCount",
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                text = activeCtx?.name ?: "Чат не выбран",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            runningAgentId?.let { agentId ->
+                                RunningIndicator(agentName = nameOf(agentId))
+                            }
+                        }
+                    },
+                    actions = {
+                        if (activePlan != null && planProgress != null) {
+                            // Компактный assist-chip плана «done/total» (R2 §C.2-1).
+                            AssistChip(
+                                onClick = { showPlanEditor = true },
+                                label = { Text("${planProgress.done}/${planProgress.total}") },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Outlined.Description,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                modifier = Modifier.padding(end = 4.dp),
                             )
                         }
-                    }
-                    if (runningAgentId != null) {
-                        Button(onClick = viewModel::abortCurrentRun) {
-                            Text("■ Остановить")
+                        if (recoveryCount > 0) {
+                            // Restore-бейдж кликабелен → модалка истории восстановлений.
+                            BadgedBox(
+                                badge = { Badge { Text("$recoveryCount") } },
+                            ) {
+                                IconButton(onClick = { showRecoveryHistory = true }) {
+                                    Icon(Icons.Filled.Restore, contentDescription = "История восстановлений")
+                                }
+                            }
                         }
-                    }
-                },
-            )
+                        if (runningAgentId != null) {
+                            TooltipBox(
+                                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
+                                tooltip = { PlainTooltip { Text("Остановить запуск") } },
+                                state = rememberTooltipState(),
+                            ) {
+                                IconButton(
+                                    onClick = viewModel::abortCurrentRun,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Stop,
+                                        contentDescription = "Остановить запуск",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
+                    },
+                )
+                // Тонкий running-индикатор под баром (§C.2-1: subtitle + linear progress).
+                if (runningAgentId != null) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(2.dp),
+                    )
+                }
+            }
         },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
@@ -306,49 +365,61 @@ fun ChatScreen(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(rows) { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            MessageRow(
-                                row = row,
-                                agentName = nameOf,
-                                onToast = ::toast,
-                            )
-                        }
-                        if (row !is ChatRow.SystemPill) {
-                            RowMenuButton(
-                                onCopy = { listScope.launch { copyRowText(row) } },
-                                onTruncate = { truncateTarget = row.msgIndex },
-                            )
-                        }
+                items(listItems) { item ->
+                    when (item) {
+                        is ChatListItem.DateChip -> DateSeparatorChip(item.label)
+                        is ChatListItem.RowItem -> ChatRowItem(
+                            row = item.row,
+                            agentName = nameOf,
+                            onToast = ::toast,
+                            onCopy = { listScope.launch { copyRowText(item.row) } },
+                            onTruncate = { truncateTarget = item.row.msgIndex },
+                        )
                     }
                 }
             }
 
             if (messages.isEmpty() && activeCtxId != null) {
-                Text(
-                    text = "Пустой контекст — напишите первое сообщение",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-
-            if (!isNearBottom && rows.isNotEmpty()) {
-                Button(
-                    onClick = { listScope.launch { listState.animateScrollToItem(rows.lastIndex) } },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                // Empty-state (§C.2-8): иконка + заголовок + подсказка + «Новый чат».
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
                 ) {
-                    Text("↓ к последнему")
+                    Icon(
+                        imageVector = Icons.Filled.Forum,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.size(64.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Начните диалог",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Выберите контекст слева или создайте новый",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = viewModel::createChat) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Новый чат")
+                    }
                 }
             }
 
-            // Баннеры поверх контента (handoff pending — amber; chain_waiting — sky).
+            // Баннеры поверх контента (handoff pending — amber; chain_waiting — sky):
+            // sticky-зона ВЫШЕ scroll-to-bottom FAB (bottom-padding обходит FAB).
             Column(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+                    .padding(bottom = 72.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 pendingHandoff?.let { handoff ->
@@ -365,10 +436,27 @@ fun ChatScreen(
                     ChainWaitingBanner(agentName = nameOf(agentId))
                 }
             }
+
+            // Scroll-to-bottom FAB (§C.2-5): правый нижний угол НАД input-баром,
+            // появление/скрытие — scale+fade+slide motion.
+            AnimatedVisibility(
+                visible = !isNearBottom && rows.isNotEmpty(),
+                enter = fadeIn(tween(150)) + scaleIn(tween(150)) + slideInVertically(tween(150)) { it / 2 },
+                exit = fadeOut(tween(120)) + scaleOut(tween(120)) + slideOutVertically(tween(120)) { it / 2 },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp),
+            ) {
+                SmallFloatingActionButton(
+                    onClick = { listScope.launch { listState.animateScrollToItem(rows.lastIndex) } },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Icon(Icons.Filled.ArrowDownward, contentDescription = "К последнему сообщению")
+                }
+            }
         }
     }
 
-    // Модалка истории восстановлений цепочки (клик по 🔄-бейджу; RecoveryHistoryModal.tsx).
+    // Модалка истории восстановлений цепочки (клик по Restore-бейджу; RecoveryHistoryModal.tsx).
     if (showRecoveryHistory && activeCtxId != null) {
         RecoveryHistoryDialog(
             entries = recoveryHistories[activeCtxId] ?: emptyList(),
@@ -377,7 +465,7 @@ fun ChatScreen(
         )
     }
 
-    // Редактор плана (клик по 📋-бейджу; PlanEditorModal.tsx). План берётся из состояния —
+    // Редактор плана (клик по assist-chip'у; PlanEditorModal.tsx). План берётся из состояния —
     // при план_deleted/plan_updated модалка отработает на актуальном снимке.
     if (showPlanEditor) {
         PlanEditorModal(
@@ -412,31 +500,71 @@ fun ChatScreen(
 // ============ Рендер строк ============
 
 /**
- * ⋮-меню строки (web MessageRow.tsx MessageMenu): Копировать / Удалить историю
- * с этой строки. Рендер самой строки — [MessageRow] из ui/chat/MessageRow.kt;
- * меню держим здесь в обёртке вокруг него.
+ * Строка чата + long-press M3-меню (§C.2-6): permanent ⋮ убран; долгое нажатие по
+ * пузырю открывает меню (Копировать текст / Удалить историю с этой строки — для не-системных),
+ * якорь — сама строка. Копирование — системный ClipboardManager через LocalClipboard.
  */
 @Composable
-private fun RowMenuButton(
+private fun ChatRowItem(
+    row: ChatRow,
+    agentName: (String?) -> String,
+    onToast: (String) -> Unit,
     onCopy: () -> Unit,
     onTruncate: () -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { menuOpen = true }) {
-            Text("⋮", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = {},
+                onLongClick = { menuOpen = true },
+            ),
+    ) {
+        MessageRow(row = row, agentName = agentName, onToast = onToast)
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(text = { Text("Копировать") }, onClick = { menuOpen = false; onCopy() })
             DropdownMenuItem(
-                text = { Text("Удалить историю с этой строки", color = MaterialTheme.colorScheme.error) },
-                onClick = { menuOpen = false; onTruncate() },
+                text = { Text("Копировать") },
+                leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                onClick = { menuOpen = false; onCopy() },
+            )
+            if (row !is ChatRow.SystemPill) {
+                DropdownMenuItem(
+                    text = {
+                        Text("Удалить историю с этой строки", color = MaterialTheme.colorScheme.error)
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    },
+                    onClick = { menuOpen = false; onTruncate() },
+                )
+            }
+        }
+    }
+}
+
+/** Date-separator-чип дня в ленте (§C.2-4): центрированная пилюля labelSmall. */
+@Composable
+private fun DateSeparatorChip(label: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(50),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
             )
         }
     }
 }
 
-/** Emerald-пульс «<агент> работает…» (web: pulse dot при running). */
+/** Emerald-пульс «<агент> работает…» (web: pulse dot при running) — subtitle топбара. */
 @Composable
 private fun RunningIndicator(agentName: String) {
     val transition = rememberInfiniteTransition(label = "runPulse")

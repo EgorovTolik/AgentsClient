@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import android.content.ClipData
@@ -41,25 +41,13 @@ import soft.eac.agentsclient.ui.chat.rows.ParsedSystemMessage
 import soft.eac.agentsclient.ui.chat.rows.agentColorHex
 import soft.eac.agentsclient.ui.theme.LocalSemanticColors
 
-// ── Палитра (results-web-ui.md §7) ────────────────────────────────────────────
-private val UserBubbleBg = Color(0xB34F46E5) // indigo-600/80
-private val UserBubbleBorder = Color(0x666366F1) // indigo-500/40
-private val AssistantBubbleBg = Color(0xFF0F172A) // slate-900
-private val AssistantBubbleBorder = Color(0xFF1E293B) // slate-800
-private val ThinkingBoxBg = Color(0x990F172A) // slate-950/60 поверх slate-900
-private val SystemPillBg = Color(0x991E293B) // slate-800/60
-private val SystemPillBorder = Color(0xFF334155) // slate-700
-private val TimeUser = Color(0xFFC7D2FE) // indigo-200/70
-private val TimeAssistant = Color(0xFF64748B) // slate-500
-private val ContentText = Color(0xFFE2E8F0) // slate-200
-private val SecondaryText = Color(0xFF94A3B8) // slate-400
-private val MutedText = Color(0xFF475569) // slate-600
-
-/** Один thinking-сегмент для 💭-блока. */
-private data class Segment(val text: String, val ts: Long, val streaming: Boolean)
-
 /**
  * Рендер строки чата (зеркало MessageRow.tsx + ChatRows.tsx ThinkingGroupRow).
+ *
+ * Палитра (R2 §C.2-3): токены темы вместо dark-only hex — user → primaryContainer,
+ * assistant/thinking → secondaryContainer, системные пилюли → surfaceVariant;
+ * асимметричные радиусы-«стрелки» сохранены. Текст/таймстемпы — on-* токены,
+ * light-тема рендерится корректно.
  *
  * @param agentName резолвер id агента → отображаемое имя (из store.agents;
  *   дефолт — сырой id или «система» для null). Прокидывается в AgentBadge.
@@ -86,34 +74,35 @@ fun MessageRow(
 // ── User ──────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun UserBubble(row: ChatRow.UserRow, modifier: Modifier = Modifier) {
+private fun UserBubble(row: ChatRow.UserRow, modifier: Modifier) {
     val m = row.msg
     val streaming = m.streaming == true
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
     ) {
         Column(modifier = Modifier.fillMaxWidth(0.85f)) {
             Surface(
-                color = UserBubbleBg,
+                color = scheme.primaryContainer,
                 shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 2.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, UserBubbleBorder),
+                border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     if (streaming) {
                         Text(
                             text = m.text,
-                            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onPrimaryContainer,
                         )
                     } else {
                         MarkdownText(m.text, modifier = Modifier.fillMaxWidth())
                     }
                     Text(
                         text = formatTime(m.ts),
-                        fontSize = 10.sp,
-                        color = TimeUser,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onPrimaryContainer.copy(alpha = 0.7f),
                         modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.End,
                     )
@@ -126,9 +115,10 @@ private fun UserBubble(row: ChatRow.UserRow, modifier: Modifier = Modifier) {
 // ── Assistant ─────────────────────────────────────────────────────────────────
 
 @Composable
-private fun AssistantBubble(row: ChatRow.AssistantRow, agentName: (String?) -> String, onToast: ((String) -> Unit)?, modifier: Modifier = Modifier) {
+private fun AssistantBubble(row: ChatRow.AssistantRow, agentName: (String?) -> String, onToast: ((String) -> Unit)?, modifier: Modifier) {
     val m = row.msg
     val streaming = m.streaming == true
+    val scheme = MaterialTheme.colorScheme
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
 
@@ -144,9 +134,9 @@ private fun AssistantBubble(row: ChatRow.AssistantRow, agentName: (String?) -> S
             }
         }
         Surface(
-            color = AssistantBubbleBg,
+            color = scheme.secondaryContainer,
             shape = RoundedCornerShape(topStart = 2.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, AssistantBubbleBorder),
+            border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -162,8 +152,8 @@ private fun AssistantBubble(row: ChatRow.AssistantRow, agentName: (String?) -> S
                     if (streaming) {
                         Text(
                             text = m.text,
-                            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                            color = ContentText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSecondaryContainer,
                         )
                     } else {
                         MarkdownText(m.text, modifier = Modifier.fillMaxWidth())
@@ -171,8 +161,8 @@ private fun AssistantBubble(row: ChatRow.AssistantRow, agentName: (String?) -> S
                 }
                 Text(
                     text = formatTime(m.ts),
-                    fontSize = 10.sp,
-                    color = TimeAssistant,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
@@ -180,17 +170,18 @@ private fun AssistantBubble(row: ChatRow.AssistantRow, agentName: (String?) -> S
     }
 }
 
-// ── ThinkingGroup ─────────────────────────────────────────────────────────────
+// ── ThinkingGroup ─────────────────────────────────────────────────────
 
 @Composable
-private fun ThinkingGroupBubble(row: ChatRow.ThinkingGroup, agentName: (String?) -> String, modifier: Modifier = Modifier) {
+private fun ThinkingGroupBubble(row: ChatRow.ThinkingGroup, agentName: (String?) -> String, modifier: Modifier) {
     val anyStreaming = row.entries.any { it.streaming }
+    val scheme = MaterialTheme.colorScheme
     Column(modifier = modifier.fillMaxWidth()) {
         AgentBadge(row.agentId, agentName)
         Surface(
-            color = AssistantBubbleBg,
+            color = scheme.secondaryContainer,
             shape = RoundedCornerShape(topStart = 2.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, AssistantBubbleBorder),
+            border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -201,8 +192,8 @@ private fun ThinkingGroupBubble(row: ChatRow.ThinkingGroup, agentName: (String?)
                 val lastTs = row.entries.lastOrNull()?.ts ?: 0L
                 Text(
                     text = formatTime(lastTs),
-                    fontSize = 10.sp,
-                    color = TimeAssistant,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
@@ -210,18 +201,19 @@ private fun ThinkingGroupBubble(row: ChatRow.ThinkingGroup, agentName: (String?)
     }
 }
 
-// ── SystemPill ────────────────────────────────────────────────────────────────
+// ── SystemPill ────────────────────────────────────────────────────────
 
 @Composable
-private fun SystemPillView(row: ChatRow.SystemPill, modifier: Modifier = Modifier) {
+private fun SystemPillView(row: ChatRow.SystemPill, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Center,
     ) {
         Surface(
-            color = SystemPillBg,
+            color = scheme.surfaceVariant,
             shape = RoundedCornerShape(50),
-            border = androidx.compose.foundation.BorderStroke(1.dp, SystemPillBorder),
+            border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outlineVariant),
         ) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 when (val parsed = row.parsed) {
@@ -230,7 +222,7 @@ private fun SystemPillView(row: ChatRow.SystemPill, modifier: Modifier = Modifie
                             text = "Передача: ${parsed.from} → ${parsed.to}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFCBD5E1), // slate-300
+                            color = scheme.onSurface,
                             textAlign = TextAlign.Center,
                         )
                         if (!parsed.reason.isNullOrBlank()) {
@@ -238,7 +230,7 @@ private fun SystemPillView(row: ChatRow.SystemPill, modifier: Modifier = Modifie
                                 text = parsed.reason,
                                 fontSize = 11.sp,
                                 fontStyle = FontStyle.Italic,
-                                color = SecondaryText,
+                                color = scheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(top = 2.dp),
                             )
@@ -248,18 +240,18 @@ private fun SystemPillView(row: ChatRow.SystemPill, modifier: Modifier = Modifie
                         Text(
                             text = "❓ ${parsed.agent} задал вопрос пользователю",
                             fontSize = 12.sp,
-                            color = Color(0xFFCBD5E1),
+                            color = scheme.onSurface,
                             textAlign = TextAlign.Center,
                         )
                         Surface(
-                            color = Color(0xFF1E293B), // slate-800
+                            color = scheme.surface,
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.padding(top = 4.dp),
                         ) {
                             Text(
                                 text = "«${parsed.question}»",
                                 fontSize = 11.sp,
-                                color = ContentText,
+                                color = scheme.onSurface,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             )
@@ -269,7 +261,7 @@ private fun SystemPillView(row: ChatRow.SystemPill, modifier: Modifier = Modifie
                         Text(
                             text = row.text,
                             fontSize = 12.sp,
-                            color = SecondaryText,
+                            color = scheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -279,12 +271,12 @@ private fun SystemPillView(row: ChatRow.SystemPill, modifier: Modifier = Modifie
     }
 }
 
-// ── Общие блоки ───────────────────────────────────────────────────────────────
+// ── Общие блоки ───────────────────────────────────────────────────────
 
 @Composable
 private fun AgentBadge(agentId: String?, agentName: (String?) -> String) {
     val hex = agentColorHex(agentId)
-    val color = Color(hex)
+    val color = androidx.compose.ui.graphics.Color(hex)
     Box(
         modifier = Modifier
             .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
@@ -307,10 +299,14 @@ private fun MsgIdChip(msgId: Int, onToast: ((String) -> Unit)?, onCopy: (Int) ->
             copied = false
         }
     }
+    val scheme = MaterialTheme.colorScheme
     Surface(
-        color = if (copied) Color(0xFF7F1D1D) else Color(0xFF0F172A), // red-900 / slate-900
+        color = if (copied) scheme.errorContainer else scheme.surfaceVariant,
         shape = RoundedCornerShape(4.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (copied) Color(0xFFF87171) else Color(0xFF334155)),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (copied) scheme.error.copy(alpha = 0.6f) else scheme.outlineVariant,
+        ),
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
             .clickable {
@@ -321,15 +317,19 @@ private fun MsgIdChip(msgId: Int, onToast: ((String) -> Unit)?, onCopy: (Int) ->
         Text(
             text = "#$msgId",
             fontSize = 10.sp,
-            color = SecondaryText,
+            color = if (copied) scheme.onErrorContainer else scheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
 }
 
+/** Один thinking-сегмент для 💭-блока. */
+private data class Segment(val text: String, val ts: Long, val streaming: Boolean)
+
 /**
- * 💭-блок: summary «💭 Размышления ×N · HH:MM» violet; содержимое — сегменты italic
- * slate-400 с разделителями (линия + время сегмента) и max-height прокруткой.
+ * 💭-блок: summary «💭 Размышления ×N · HH:MM» violet (семантический токен); содержимое —
+ * сегменты italic onSurfaceVariant с разделителями (линия + время сегмента) и max-height
+ * прокруткой. Фон инсет — scheme.surface (читается и в light, и в dark поверх bubble).
  * Старт раскрыт, если хотя бы один сегмент streaming; после этого пользователь управляет сам.
  */
 @Composable
@@ -339,12 +339,13 @@ private fun ThinkingBlock(segments: List<Segment>, expandedInitially: Boolean) {
     val expanded = userToggled ?: expandedInitially
     val firstTs = segments.first().ts
     val semantic = LocalSemanticColors.current
+    val scheme = MaterialTheme.colorScheme
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(ThinkingBoxBg, RoundedCornerShape(8.dp))
-            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(8.dp)),
+            .background(scheme.surface, RoundedCornerShape(8.dp))
+            .border(1.dp, scheme.outlineVariant, RoundedCornerShape(8.dp)),
     ) {
         Box(
             modifier = Modifier
@@ -365,7 +366,11 @@ private fun ThinkingBlock(segments: List<Segment>, expandedInitially: Boolean) {
                     .fillMaxWidth()
                     .height(160.dp)
                     .verticalScroll(rememberScrollState())
-                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)),
+                    .border(
+                        1.dp,
+                        scheme.outlineVariant,
+                        RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp),
+                    ),
             ) {
                 segments.forEachIndexed { idx, seg ->
                     if (idx > 0) {
@@ -375,14 +380,14 @@ private fun ThinkingBlock(segments: List<Segment>, expandedInitially: Boolean) {
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Box(modifier = Modifier.weight(1f).height(1.dp).background(Color(0xFF334155)))
+                            Box(modifier = Modifier.weight(1f).height(1.dp).background(scheme.outline))
                             Text(
                                 text = formatClock(seg.ts),
                                 fontSize = 10.sp,
-                                color = MutedText,
+                                color = scheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
-                            Box(modifier = Modifier.weight(1f).height(1.dp).background(Color(0xFF334155)))
+                            Box(modifier = Modifier.weight(1f).height(1.dp).background(scheme.outline))
                         }
                     }
                     Text(
@@ -390,7 +395,7 @@ private fun ThinkingBlock(segments: List<Segment>, expandedInitially: Boolean) {
                         fontSize = 12.sp,
                         fontStyle = FontStyle.Italic,
                         lineHeight = 18.sp,
-                        color = SecondaryText,
+                        color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }

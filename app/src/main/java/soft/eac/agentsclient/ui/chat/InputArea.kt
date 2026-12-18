@@ -24,14 +24,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,10 +119,12 @@ internal suspend fun readUriAttachments(context: Context, uris: List<Uri>): List
 // ============ Композер ============
 
 /**
- * Панель ввода сообщения (зеркало web InputArea.tsx + useChatSend): авто-раскрывающееся поле
- * (56dp → 192dp), Enter = отправка, Shift+Enter = перенос строки, кнопка ➤ (indigo, disabled
- * при пустом тексте без вложений и пока ждём подтверждение), ЕДИНА кнопка «📎» с контекстным
- * меню (изображение/документ/навыки) и счётчик применённых навыков бейджем над иконкой,
+ * Панель ввода сообщения (зеркало web InputArea.tsx + useChatSend; R2 §C.2-2):
+ * pill filled-контейнер поля (surfaceVariant, extraLarge radius), авто-раскрытие
+ * (56dp → 192dp), Enter = отправка, Shift+Enter = перенос строки; слева — IconButton
+ * Icons.Outlined.AttachFile с контекстным меню (изображение/документ/навыки) и M3-BadgedBox
+ * счётчика применённых навыков; справа — круглая FilledIconButton Send (primaryContainer),
+ * pending — CircularProgressIndicator 16dp ВНУТРИ кнопки (ширина не прыгает);
  * вложения с превью-чипами (image 64dp / файл 📄 имя+размер) и крестиком удаления.
  * Кнопки «paste из буфера» нет (фидбек владельца: «можно убрать — есть обычное поле ввода»).
  *
@@ -121,6 +134,7 @@ internal suspend fun readUriAttachments(context: Context, uris: List<Uri>): List
  *
  * @param sentPending идёт ли подтверждение сервера (web sentText-guard: блокирует повторную отправку).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InputArea(
     input: String,
@@ -173,11 +187,18 @@ fun InputArea(
 
     val canSend = enabled && !sentPending && (input.isNotBlank() || attachments.isNotEmpty())
 
-    Column(modifier.fillMaxWidth()) {
+    // Pill filled-контейнер (R2 §C.2-2): surfaceVariant + extraLarge radius (≈28dp —
+    // «таблетка» при высоте 56dp); вложения — инсетом над полем внутри контейнера.
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
         // Превью-чипы вложений над полем (web: attachedFiles block).
         if (attachments.isNotEmpty()) {
             FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp, top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 attachments.forEachIndexed { i, att ->
@@ -186,35 +207,26 @@ fun InputArea(
             }
         }
 
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            // Едина кнопка «📎» с контекстным меню: изображение / документ / навыки.
-            // Счётчик применённых навыков — бейдж поверх иконки (информация не теряется).
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            // Кнопка вложений (AttachFile) с M3-бейджем счётчика применённых навыков.
             Box {
-                IconButton(onClick = { attachMenuOpen = true }, enabled = enabled) {
-                    Box {
-                        Text("📎", fontSize = 18.sp)
-                        if (appliedSkills.isNotEmpty()) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = MaterialTheme.shapes.extraSmall,
-                                modifier = Modifier.align(Alignment.TopEnd),
-                            ) {
-                                Text(
-                                    text = "${appliedSkills.size}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 4.dp),
-                                )
-                            }
-                        }
+                val attachButton: @Composable () -> Unit = {
+                    IconButton(onClick = { attachMenuOpen = true }, enabled = enabled) {
+                        Icon(Icons.Outlined.AttachFile, contentDescription = "Прикрепить")
                     }
+                }
+                if (appliedSkills.isNotEmpty()) {
+                    BadgedBox(badge = { Badge { Text("${appliedSkills.size}") } }) { attachButton() }
+                } else {
+                    attachButton()
                 }
                 DropdownMenu(
                     expanded = attachMenuOpen,
                     onDismissRequest = { attachMenuOpen = false },
                 ) {
                     DropdownMenuItem(
-                        text = { Text("🖼 Изображение") },
+                        text = { Text("Изображение") },
+                        leadingIcon = { Icon(Icons.Outlined.Image, contentDescription = null) },
                         enabled = enabled,
                         onClick = {
                             attachMenuOpen = false
@@ -224,7 +236,8 @@ fun InputArea(
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("📄 Документ") },
+                        text = { Text("Документ") },
+                        leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
                         enabled = enabled,
                         onClick = {
                             attachMenuOpen = false
@@ -232,7 +245,8 @@ fun InputArea(
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("🧩 Навыки…") },
+                        text = { Text("Навыки…") },
+                        leadingIcon = { Icon(Icons.Outlined.Bolt, contentDescription = null) },
                         enabled = skillsEnabled,
                         onClick = {
                             attachMenuOpen = false
@@ -252,18 +266,18 @@ fun InputArea(
 
             // Авто-раскрытие: MultiLine(2..8 строк) растёт с контентом и скроллит внутренне;
             // heightIn 56..192dp — страховка границ (≈ min 3.5rem / max 12rem из веба).
+            // Placeholder-оверлей сохранён (декорация-слот BasicTextField-state API эквивалентен).
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = MinFieldHeight, max = MaxFieldHeight),
-                contentAlignment = Alignment.TopStart,
+                contentAlignment = Alignment.CenterStart,
             ) {
                 if (input.isEmpty()) {
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
                 androidx.compose.foundation.text.BasicTextField(
@@ -301,13 +315,30 @@ fun InputArea(
                 )
             }
 
-            Button(
+            // Круглая send-кнопка (R2 §C.2-2): primaryContainer/onPrimaryContainer;
+            // pending — спиннер 16dp ВНУТРИ кнопки фиксированного 40dp (ширина не прыгает,
+            // текста «Отправлено…» больше нет).
+            FilledIconButton(
                 onClick = onSend,
-                enabled = canSend,
-                colors = ButtonDefaults.buttonColors(containerColor = Indigo600),
+                enabled = canSend || sentPending,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
             ) {
-                Text(if (sentPending) "Отправлено…" else "➤", fontSize = 18.sp)
+                if (sentPending) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                } else {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Отправить")
+                }
             }
+        }
         }
     }
 }
@@ -317,9 +348,6 @@ private const val MaxPickCount = 10
 /** web: min-height 3.5rem / max-height 12rem ≈ 56dp / 192dp. */
 private val MinFieldHeight = 56.dp
 private val MaxFieldHeight = 192.dp
-
-/** web indigo-600 (#4F46E5) — кнопка отправки. */
-private val Indigo600 = Color(0xFF4F46E5)
 
 /** Чип вложения: image — 64dp-превью (Coil data:-Uri), файл — 📄 имя + размер. */
 @Composable
