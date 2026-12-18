@@ -42,4 +42,45 @@ class MarkdownLinksTest {
         // ]( /x) — пробел после скобки вне паттерна (наш regex требует '/' сразу) → не трогаем
         assertEquals("![]( /x)\n![a](http://h/api/f1) ![b](http://h/api/f2)", out)
     }
+
+    // ---- Code-блоки не трогаем (ревью 19 дек, A-2): примеры кода с относительными путями ----
+
+    @Test
+    fun `fenced-блок с примером ссылки не переписывается`() {
+        val text = """Документация: ![a](/api/doc.png)
+
+```md
+![срез](/api/files?ctx=x&path=y.png)
+[файл](/workspace/out.txt)
+```
+
+После блока: ![b](/api/other.png)"""
+        val out = resolveRelativeMarkdownLinks(text, "http://h")
+        assertEquals(
+            """Документация: ![a](http://h/api/doc.png)
+
+```md
+![срез](/api/files?ctx=x&path=y.png)
+[файл](/workspace/out.txt)
+```
+
+После блока: ![b](http://h/api/other.png)""",
+            out,
+        )
+    }
+
+    @Test
+    fun `fenced с info-string и тильдами работает`() {
+        val text = "~~~\n![](/x)\n~~~\n![](/y)"
+        assertEquals("~~~\n![](/x)\n~~~\n![](http://h/y)", resolveRelativeMarkdownLinks(text, "http://h"))
+    }
+
+    @Test
+    fun `inline-code не переписывается`() {
+        val text = "Используй `[ссылка](/relative.md)` или ![img](/api/i.png)."
+        assertEquals(
+            "Используй `[ссылка](/relative.md)` или ![img](http://h/api/i.png).",
+            resolveRelativeMarkdownLinks(text, "http://h"),
+        )
+    }
 }
