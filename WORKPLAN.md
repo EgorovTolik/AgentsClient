@@ -87,21 +87,22 @@ _Решение:_ **mikepenz/multiplatform-markdown-renderer 0.46.0** — мак
 
 ## Фаза 1. Сетевой слой
 
-### WP-1.1. WebSocket-клиент — `pending`
-- Зеркало `useServer()` из `web/src/api.ts`:
-  - реконнект: экспоненциальный backoff 1s→30s (`nextReconnectDelayMs`), сброс при onopen;
-  - offline-outbox: очередь ≤50, drop-oldest, flush по порядку после onopen (SentResult-семантика);
-  - resync после реконнекта: повторить `load_context` активного контекста;
-  - streak close-before-open ≥2 → ревалидация токена (аналог rebootstrap — упрощённо: запросить новый статус auth).
-- Юнит-тесты: backoff-функция, outbox (чистые функции, как в вебе).
+### WP-1.1. WebSocket-клиент — `done` (субагент Qwen4 + фиксер)
+_Итог:_ `data/net/WsUrl.kt`, `Outbox.kt` (≤50, drop-oldest, flush с pushFront-откатом),
+`WsClient.kt` (StateFlow status/incoming, backoff top-level `nextReconnectDelayMs`,
+onReconnect, pingInterval 20s; OkHttp 5: isOpen отсутствует — семантика через send()==false).
+Тесты: WsUrlTest 8, OutboxTest 9, ReconnectDelayTest 4. Отчёт: flow-ai/results-wp-1.1.md.
 
-### WP-1.2. REST-клиент — `pending`
-- Базовый fetch-слой: X-Token, 401 → инвалидация + один retry (зеркало apiFetch).
-- Эндпоинты (из server/src/api/*): agents (GET list/detail, PUT), contexts (GET/:id, /messages,
-  context-sizes), skills (CRUD), plans (GET/POST/PUT/DELETE, step status POST, active-plan),
-  config (GET/PUT), tools (+refresh), sessions (+reset), files, previews, archive, providers/models,
-  training/sessions, mistakes.
-- Ошибки: ApiError (status/url/body) + describeError (парсер ErrorObject {code,message,details}).
+### WP-1.2. REST-клиент — `done` (субагент basalt + фиксер)
+_Итог:_ `data/net/RestClient.kt` (X-Token, 401-onUnauthorized-retry×1, ApiError, describeError),
+`Api.kt` MultiagentsApi ~30 эндпоинтов, `data/model/RestDtos.kt` (DTO по server/src/api/*.ts),
+MockWebServer-тесты 7 шт. Зависимость mockwebserver добавлена.
+⚠ Зафиксировано для UI-фаз: явный null в теле PUT (сброс model агента) требует ручного
+JsonObject; fileContent/preview/archive пока String — бинарное чтение в фазе файлов/UI.
+Отчёт: flow-ai/results-wp-1.2.md.
+_Фиксы компиляции (OkHttp 5):_ Api.kt unclosed comment; RequestBody.EMPTY при null-теле;
+MediaTypes.java — Java-мост (broken-API артефакт okhttp 5.5.1). Итог верификации оркестратора:
+BUILD SUCCESSFUL, 49/49 тестов.
 
 ### WP-1.3. Репозитории состояния — `pending`
 - Хранилища поверх WS+REST: AgentsRepo, SkillsRepo, ContextsRepo, PlansRepo, RunStateRepo
