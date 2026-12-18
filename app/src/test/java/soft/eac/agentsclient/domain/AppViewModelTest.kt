@@ -96,10 +96,10 @@ class AppViewModelTest {
     }
 
     @Test
-    fun `sentState SENT до message_received и IDLE после`() = runBlocking {
+    fun `sentState SENT_PENDING до message_received и IDLE после`() = runBlocking {
         activateContext()
         vm.sendText("привет")
-        assertEquals(SentState.SENT, vm.sentState.value)
+        assertEquals(SentState.SENT_PENDING, vm.sentState.value)
         store.onWsMessage(ServerMsg.MessageReceivedMsg(ctxId = "c1"))
         assertTrue(awaitUntil { vm.sentState.value == SentState.IDLE })
     }

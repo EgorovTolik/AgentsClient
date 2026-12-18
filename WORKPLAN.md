@@ -118,7 +118,11 @@ store 19, plansRepo 9. Верификация оркестратора: BUILD SU
 
 ## Фаза 2. Чат (ядро)
 
-### WP-2.1. Стример сообщений — `pending`
+### WP-2.1. Стример сообщений — `done` (редьюсер в WP-1.3, группировка — волна 2 фазы)
+_Итог:_ MessageStreamer 1:1 по useMessageStreamer.ts (в составе data/repo, WP-1.3);
+`ui/chat/rows/ChatRows.kt` buildChatRows (thinking-группы 1:1 web ChatRows.tsx, msgIndex для
+truncate), SystemMessageParser (русские регулярки 1:1), AgentColors. Тесты: streamer 11,
+ChatRows 12, parser 8, colors 5.
 - Зеркало `useMessageStreamer.ts`: два слоя committed+streaming; события:
   message (flush+история), message_start (пустой пузырь), delta/thinking_delta (поиск пузыря
   по (agentId,msgId) С КОНЦА, fallback-пузырь), assistant_end (финальный текст приоритетнее
@@ -127,7 +131,12 @@ store 19, plansRepo 9. Верификация оркестратора: BUILD SU
   зомби-записи (пустые) пропускаются, не разрывая группу.
 - Юнит-тесты редьюсера (все переходы стрима, fallback, dedupe-guard, группировка).
 
-### WP-2.2. Список сообщений (MessageRow) — `pending`
+### WP-2.2. Список сообщений (MessageRow) — `done` (волна 2)
+_Итог:_ `ui/chat/MessageRow.kt` (user indigo-пузырь, assistant slate + бейдж агента, чип #msgId
+→ буфер, 💭-блок один на группу с разделителями/временем, раскрыт при стриме; system-пилюли
+Handoff/Question/raw), `MarkdownText.kt` (mikepenz 0.46.0 m3, код-блоки #0D1117, darkTheme;
+часть типографики — дефолты библиотеки), `FormatTime.kt` + тесты. Lightbox/изображения —
+фаза файлов (image — no-op).
 - **system**: центрированный pill; парсинг системных сообщений русскими регулярками
   (systemMessageParser.ts): «Передача: X → Y — reason», «❓ X задал вопрос пользователю».
 - **user** справа: indigo-пузырь rounded-br-sm; markdown при не-стриме, plain pre-wrap во время стрима.
@@ -140,7 +149,13 @@ store 19, plansRepo 9. Верификация оркестратора: BUILD SU
 - Smart auto-scroll: порог 60px от низа; кнопка «к последнему» когда не у дна.
 - Время сообщения: сегодня HH:MM, иначе DD.MM.YYYY HH:MM.
 
-### WP-2.3. Ввод и отправка (InputArea) — `pending`
+### WP-2.3. Ввод и отправка (InputArea) — `done` (волна 2 + склейка)
+_Итог:_ `ui/chat/InputArea.kt` (auto-expand 56→192dp, Enter=отправка, вложения base64/чипы/
+paste, ➤ indigo), VM sentState SENT_PENDING + watchdog 15с (инъектируемый гейт, отмена на
+receipt) + truncateHistory, ⋮-меню (Копировать/Удалить с этой строки → confirm → truncate по
+row.msgIndex), Snackbar-тосты. SendStateMachineTest 11. Ограничения задокументированы:
+watchdog не гейтится по connected; Shift+Enter — только физклавы. Итого верификации оркестратора:
+BUILD SUCCESSFUL, **149/149 тестов**.
 - Textarea auto-expand (min 56dp / max 192dp); Enter = отправка, Shift+Enter = новая строка.
 - Прикрепление файлов: превью-чипы (image 64dp thumbnail / файл 📄 имя+размер); paste-изображений;
   WS-контракт `{filename, content: base64}` (сервер сам детектит mime magic-bytes'ами).
@@ -150,13 +165,11 @@ store 19, plansRepo 9. Верификация оркестратора: BUILD SU
   «❓ <agent> задал вопрос пользователю: «…»», парсится parseSystemMessage; ответ обычным текстом.
 - Меню «⋮» на сообщениях: Копировать / Удалить историю с этой строки (WS truncate_history {ctxId, fromIndex}).
 
-### WP-2.4. Цепочка и управление запуском — `pending`
-- Handoff: pending-баннер amber «⏳ Запланирована передача X→Y» + кнопка отмены в хедере
-  (WS cancel_handoff); исполненный handoff → activeAgentId=to + история передач.
-- run_start/run_end/queued/run_state: пульс emerald «<агент> работает…», кнопка «■ Остановить»
-  (abort); chain_waiting → sky-баннер «Агент занят в другом чате…».
-- Recovery: бейдж 🔄 с числом восстановлений в хедере, модалка истории
-  (recovery_started/decision/completed) + тосты на каждое событие.
+### WP-2.4. Цепочка и управление запуском — `done` (каркас в волне 1; модалка recovery — задело)
+_Итог:_ amber handoff_pending-баннер, sky chain_waiting-баннер, emerald-пульс «<агент>
+работает…» + «■ Остановить» (abort) в топбаре — в ChatScreen; 🔄 recoveryCount-бейдж в топбаре.
+Отмена handoff (cancel_handoff из баннера/хедера) и **модалка истории recovery** — остались
+на доработку (волна 3 или бэклог фазы 2): бэкенд-события уже в сторе.
 
 ### WP-2.5. Sidebar / Drawer контекстов — `pending`
 - Зеркало Sidebar.tsx: шапка «Multiagents» + ссылки Редактор агентов/Навыки/Настройки;

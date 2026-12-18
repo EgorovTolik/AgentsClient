@@ -20,21 +20,31 @@ import soft.eac.agentsclient.data.model.ChatRole
 /** Один thinking-сегмент внутри группы. */
 data class ThinkingEntry(
     val thinkingText: String,
+    val ts: Long,
     val msgId: Int?,
     val streaming: Boolean,
 )
 
-/** Дескриптор строки списка сообщений. */
+/**
+ * Дескриптор строки списка сообщений.
+ *
+ * [msgIndex] — индекс исходного сообщения в сыром списке `messages` (для truncate_history
+ * fromIndex; для группы — индекс первого thinking-сообщения группы). Зомби-записи строк
+ * не порождают, поэтому каждый row указывает на существующее не-зомби сообщение.
+ */
 sealed interface ChatRow {
-    data class UserRow(val msg: ChatMessage) : ChatRow
-    data class AssistantRow(val msg: ChatMessage, val agentId: String?, val msgId: Int?) : ChatRow
-    data class ThinkingGroup(val agentId: String?, val entries: List<ThinkingEntry>) : ChatRow
+    /** Индекс исходного сообщения в raw-списке (для truncate_history fromIndex). */
+    val msgIndex: Int
+
+    data class UserRow(val msg: ChatMessage, override val msgIndex: Int) : ChatRow
+    data class AssistantRow(val msg: ChatMessage, val agentId: String?, val msgId: Int?, override val msgIndex: Int) : ChatRow
+    data class ThinkingGroup(val agentId: String?, val entries: List<ThinkingEntry>, override val msgIndex: Int) : ChatRow
 
     /**
      * System-пилюля. [parsed] == null, если парсер не распознал текст — UI обязан
      * отрендерить сырой text ([text]) как есть.
      */
-    data class SystemPill(val parsed: ParsedSystemMessage?, val text: String) : ChatRow
+    data class SystemPill(val parsed: ParsedSystemMessage?, val text: String, override val msgIndex: Int) : ChatRow
 }
 
 private fun isEmptyAssistant(m: ChatMessage): Boolean =
@@ -69,7 +79,7 @@ fun buildChatRows(messages: List<ChatMessage>): List<ChatRow> {
 
         when {
             m.role == ChatRole.USER -> {
-                rows.add(ChatRow.UserRow(m))
+                rows.add(ChatRow.UserRow(m, i))
                 i++
             }
             m.role == ChatRole.SYSTEM -> {
@@ -78,20 +88,21 @@ fun buildChatRows(messages: List<ChatMessage>): List<ChatRow> {
                     ChatRow.SystemPill(
                         parsed = if (parsed is ParsedSystemMessage.Other) null else parsed,
                         text = m.text,
+                        msgIndex = i,
                     )
                 )
                 i++
             }
             !isThinkingOnly(m) -> {
                 // user/system уже обработаны; обычный assistant (с text или с thinking+text)
-                rows.add(ChatRow.AssistantRow(m, m.agentId, m.msgId))
+                rows.add(ChatRow.AssistantRow(m, m.agentId, m.msgId, i))
                 i++
             }
             else -> {
                 // Голова группы: подряд идущие thinking-only сегменты одного агента.
                 val agentId = m.agentId
                 val entries = mutableListOf(
-                    ThinkingEntry(m.thinking!!.trim(), m.msgId, m.streaming == true)
+                    ThinkingEntry(m.thinking!!.trim(), m.ts, m.msgId, m.streaming == true)
                 )
                 var j = i + 1
                 while (j < messages.size) {
@@ -102,13 +113,13 @@ fun buildChatRows(messages: List<ChatMessage>): List<ChatRow> {
                         continue
                     }
                     if (isThinkingOnly(n) && n.agentId == agentId) {
-                        entries.add(ThinkingEntry(n.thinking!!.trim(), n.msgId, n.streaming == true))
+                        entries.add(ThinkingEntry(n.thinking!!.trim(), n.ts, n.msgId, n.streaming == true))
                         j++
                     } else {
                         break
                     }
                 }
-                rows.add(ChatRow.ThinkingGroup(agentId, entries))
+                rows.add(ChatRow.ThinkingGroup(agentId, entries, i))
                 i = j
             }
         }

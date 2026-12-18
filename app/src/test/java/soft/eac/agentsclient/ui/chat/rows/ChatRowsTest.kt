@@ -175,5 +175,42 @@ class ChatRowsTest {
         assertNull(g.entries[0].msgId)
     }
 
+    @Test
+    fun `msgIndex указывает на индекс исходного сообщения в raw-списке`() {
+        val messages = listOf(
+            userMsg("u1"),                     // idx 0
+            assistantThinkingOnly("a1", "t1"), // idx 1
+            assistantThinkingOnly("a1", "t2"), // idx 2
+            msg(ChatRole.ASSISTANT, text = "ответ", agentId = "a1"), // idx 3
+            msg(ChatRole.SYSTEM, text = "просто текст без шаблона"),  // idx 4
+        )
+        val rows = buildChatRows(messages)
+        assertEquals(0, (rows[0] as ChatRow.UserRow).msgIndex)
+        assertEquals(1, (rows[1] as ChatRow.ThinkingGroup).msgIndex)
+        assertEquals(3, (rows[2] as ChatRow.AssistantRow).msgIndex)
+        assertEquals(4, (rows[3] as ChatRow.SystemPill).msgIndex)
+    }
+
+    @Test
+    fun `group после зомби-цепочки получает индекс первого thinking-сообщения`() {
+        val messages = listOf(
+            msg(ChatRole.ASSISTANT, text = "", thinking = null, agentId = "a1"), // зомби, idx 0
+            assistantThinkingOnly("a1", "t1"), // idx 1
+        )
+        val rows = buildChatRows(messages)
+        assertEquals(1, (rows[0] as ChatRow.ThinkingGroup).msgIndex)
+    }
+
     private fun userMsg(text: String) = msg(ChatRole.USER, text = text)
+
+    @Test
+    fun `ts пробрасывается в записи группы`() {
+        val messages = listOf(
+            msg(ChatRole.ASSISTANT, text = "", thinking = "t1", agentId = "a1"),
+            msg(ChatRole.ASSISTANT, text = "", thinking = "t2", agentId = "a1"),
+        )
+        val rows = buildChatRows(messages)
+        val g = rows[0] as ChatRow.ThinkingGroup
+        assertEquals(listOf(messages[0].ts, messages[1].ts), g.entries.map { it.ts })
+    }
 }

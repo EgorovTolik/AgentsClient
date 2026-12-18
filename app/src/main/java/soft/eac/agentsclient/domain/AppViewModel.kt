@@ -4,16 +4,37 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import soft.eac.agentsclient.data.model.CliMsg
+import soft.eac.agentsclient.data.model.WsFile
 import soft.eac.agentsclient.data.net.MultiagentsApi
 import soft.eac.agentsclient.data.repo.AppStateStore
 
 /** Состояние композера «Отправлено…» до подтверждения сервера (message_received). */
-enum class SentState { IDLE, SENT }
+enum class SentState {
+    /** Свободно: можно отправлять. */
+    IDLE,
+
+    /** Сообщение отправлено, ждём message_received (web: sentText guard + watchdog 15с). */
+    SENT_PENDING
+}
+
+/** Вложение к сообщению (web InputArea.tsx: AttachedFile; wire-формат — WsFile). */
+data class Attachment(
+    val filename: String,
+    val base64Content: String,
+    val sizeBytes: Long,
+    val isImage: Boolean,
+    val mimeType: String = "application/octet-stream",
+)
 
 /**
  * Единый AppViewModel-фасад над [AppStateStore]: один WS-сокет и один стор на приложение.
@@ -28,7 +49,25 @@ class AppViewModel(
     private val ws: WsClientPort,
     private val api: MultiagentsApi,
     injectedScope: CoroutineScope? = null,
+    /**
+     * Ожидание таймаута watchdog'а подтверждения (web: SENT_TEXT_ACK_TIMEOUT_MS = 15с).
+     * Инъектируемо для тестов (виртуальный «clock» без глобального delay); в продакшене — delay.
+     */
+    private val watchdogWait: suspend () -> Unit = { delay(SENT_ACK_TIMEOUT_MS) },
 ) : ViewModel() {
+
+    companion object {
+        /** Сколько ждём ack от сервера до тоста-предупреждения (web ChatCore.tsx). */
+        internal const val SENT_ACK_TIMEOUT_MS = 15_000L
+
+        /** Тексты композерных тостов (web ChatCore.tsx useChatSend). */
+        internal const val NOTICE_WATCHDOG = "Сервер не подтвердил доставку — можно отправить повторно"
+        internal const val NOTICE_OFFLINE_QUEUED = "Нет соединения — сообщение в очереди"
+        internal const val NOTICE_OUTBOX_EVICTED = "Очередь переполнена — самое старое сообщение удалено"
+
+        /** Текст-заглушка при отправке одного файла без текста (web useChatSend). */
+        internal const val FILE_ONLY_TEXT = "Посмотри на файл"
+    }
 
     /** Скоуп подписок: переданный (тесты — Unconfined) или viewModelScope (продакшен). */
     private val scope: CoroutineScope = injectedScope ?: viewModelScope
@@ -68,14 +107,30 @@ class AppViewModel(
     /** Размеры контекстов (GET /api/context-sizes; drawer — волна 3). */
     val contextSizes: StateFlow<Map<String, Long>> = _contextSizes.asStateFlow()
 
+    private val _notices = MutableSharedFlow<String>(
+        replay = 0, extraBufferCapacity = 16, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+
+    /** Тосты композера (offline-очередь, evictedOlder, watchdog-таймаут) → Snackbar. */
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    /** Активный watchdog-таймер подтверждения; отменяется на receipt/новой отправке. */
+    private var watchdogJob: Job? = null
+
     // ---------- Проводка WS → стор (после инициализации всех полей состояния) ----------
 
     init {
         scope.launch { ws.incoming.collect { store.onWsMessage(it) } }
         scope.launch { ws.reconnectEvents.collect { store.onReconnect() } }
         scope.launch { ws.connection.collect { _connection.value = it } }
-        // message_received (web: setMessageReceipt) — сброс «Отправлено…».
-        scope.launch { store.messageReceipts.collect { _sentState.value = SentState.IDLE } }
+        // message_received (web: setMessageReceipt) — сброс «Отправлено…» + гашение watchdog.
+        scope.launch {
+            store.messageReceipts.collect {
+                watchdogJob?.cancel()
+                watchdogJob = null
+                _sentState.value = SentState.IDLE
+            }
+        }
     }
 
     // ---------- Действия ----------
@@ -85,13 +140,61 @@ class AppViewModel(
         ws.send(CliMsg.LoadContext(id))
     }
 
-    /** Отправить текст в активный контекст; состояние SENT до подтверждения сервера. */
-    fun sendText(text: String) {
-        val ctxId = store.activeCtxId.value ?: return
+    /**
+     * Отправить текст (+ вложения) в активный контекст (web App.tsx handleSend /
+     * ChatCore.tsx useChatSend): SENT_PENDING до message_received, watchdog 15с с тостом
+     * и разблокировкой; evictedOlder — мгновенная разблокировка + инфо-тост; offline — тост
+     * «в очереди» (отправка всё равно уходит через outbox).
+     *
+     * @return true — сообщение dispatched (состояние композера трогать/чистить); false — no-op.
+     */
+    fun sendText(text: String, attachments: List<Attachment> = emptyList()): Boolean {
+        val ctxId = store.activeCtxId.value ?: return false
         val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
-        ws.send(CliMsg.Message(ctxId = ctxId, text = trimmed))
-        _sentState.value = SentState.SENT
+        if (trimmed.isEmpty() && attachments.isEmpty()) return false
+        _sentState.value = SentState.SENT_PENDING
+        val result = ws.send(
+            CliMsg.Message(
+                ctxId = ctxId,
+                text = trimmed.ifEmpty { FILE_ONLY_TEXT },
+                files = attachments.takeIf { it.isNotEmpty() }?.map { WsFile(it.filename, it.base64Content) },
+            )
+        )
+        // offline-guard в вебе только тостит (WP-R2b/D1): сообщение идёт в outbox и уйдёт при реконнекте.
+        if (!result.delivered && !result.evictedOlder) _notices.tryEmit(NOTICE_OFFLINE_QUEUED)
+        if (result.evictedOlder) {
+            // Веб: current НЕ потерян (в outbox), вытеснено старое — сбрасываем sentText + инфо-тост.
+            watchdogJob?.cancel()
+            watchdogJob = null
+            _sentState.value = SentState.IDLE
+            _notices.tryEmit(NOTICE_OUTBOX_EVICTED)
+        } else {
+            armWatchdog()
+        }
+        return true
+    }
+
+    /** Обрезать историю активного контекста с [fromIndex] ВКЛЮЧАЯ саму запись
+     * (web ChatComponent.tsx handleTruncate → truncate_history; сервер шлёт history_truncated,
+     * стор перезапрашивает контекст — хвост отрезается и на клиенте тоже). */
+    fun truncateHistory(fromIndex: Int) {
+        store.activeCtxId.value?.let { ws.send(CliMsg.TruncateHistory(ctxId = it, fromIndex = fromIndex)) }
+    }
+
+    /**
+     * Watchdog подтверждения (web ChatCore.tsx useEffect): если через [SENT_ACK_TIMEOUT_MS]
+     * всё ещё SENT_PENDING — тост + разблокировка композера. Перезаводится на каждой отправке,
+     * гасится на message_received.
+     */
+    private fun armWatchdog() {
+        watchdogJob?.cancel()
+        watchdogJob = scope.launch {
+            watchdogWait()
+            if (_sentState.value == SentState.SENT_PENDING) {
+                _sentState.value = SentState.IDLE
+                _notices.tryEmit(NOTICE_WATCHDOG)
+            }
+        }
     }
 
     /** Прервать текущий запуск активного контекста (CliMsg.Abort). */

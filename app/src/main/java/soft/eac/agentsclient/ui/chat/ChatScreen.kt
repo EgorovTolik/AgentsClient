@@ -19,16 +19,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,23 +51,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import android.content.ClipData
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import soft.eac.agentsclient.data.model.ChatMessage
-import soft.eac.agentsclient.data.model.ChatRole
 import soft.eac.agentsclient.data.model.Handoff
 import soft.eac.agentsclient.domain.AppViewModel
+import soft.eac.agentsclient.domain.Attachment
 import soft.eac.agentsclient.domain.SentState
+import soft.eac.agentsclient.ui.chat.rows.ChatRow
+import soft.eac.agentsclient.ui.chat.rows.buildChatRows
 import soft.eac.agentsclient.ui.theme.LocalSemanticColors
 
 /**
- * Каркас чата (WP-2б): хедер с именем контекста и управлением запуском, список сообщений
- * временными строками (tempRow; полноценные MessageRow из packages rows — волна 2), input-панель,
- * amber handoff-pending и sky chain_waiting баннеры. Sidebar/drawer — волна 3.
+ * Экран чата: хедер с именем контекста и управлением запуском, список строк
+ * ([buildChatRows] + MessageRow из ui/chat/MessageRow.kt, ⋮-меню в обёртке), панель [InputArea],
+ * amber handoff-pending и sky chain_waiting баннеры, snackbar-тосты (composer/offline/errors).
+ * Sidebar/drawer — волна 3.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,6 +94,14 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val listScope = rememberCoroutineScope()
     var inputText by rememberSaveable { mutableStateOf("") }
+    // Вложения не сериализуем (base64 большой) — живёт до перезапуска активити.
+    var attachments by remember { mutableStateOf<List<Attachment>>(emptyList()) }
+
+    // Строки рендера + ⋮-меню (web ChatCore/MessageRow: Копировать / Удалить историю).
+    val rows = remember(messages) { buildChatRows(messages) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    // Индекс raw-сообщения для confirm-dialog truncate_history (null — диалог закрыт).
+    var truncateTarget by remember { mutableStateOf<Int?>(null) }
 
     val nameOf: (String?) -> String = { id ->
         agents.firstOrNull { it.id == id }?.name ?: (id ?: "—")
@@ -90,6 +109,14 @@ fun ChatScreen(
     val runningAgentId = activeCtxId?.let { runnings[it] }
     val recoveryCount = activeCtxId?.let { recoveryCounts[it] } ?: 0
     val chainWaitingAgentId = activeCtxId?.let { waitingAgents[it] }
+
+    // Тосты композера (offline/evictedOlder/watchdog) + ошибки WS → Snackbar.
+    LaunchedEffect(Unit) {
+        coroutineScope {
+            launch { viewModel.notices.collect { snackbarHostState.showSnackbar(it) } }
+            launch { viewModel.errors.collect { snackbarHostState.showSnackbar(it) } }
+        }
+    }
 
     // «У дна» с порогом 60dp — авто-скролл и кнопка «к последнему сообщению».
     val bottomThresholdPx = with(LocalDensity.current) { 60.dp.toPx() }
@@ -107,11 +134,27 @@ fun ChatScreen(
         }
     }
 
-    // Авто-скролл к дну при новых сообщениях, если пользователь у дна.
-    LaunchedEffect(messages.size, isNearBottom) {
-        if (isNearBottom && messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+    // Авто-скролл к дну при новых строках, если пользователь у дна.
+    LaunchedEffect(rows.size, isNearBottom) {
+        if (isNearBottom && rows.isNotEmpty()) {
+            listState.animateScrollToItem(rows.lastIndex)
         }
+    }
+
+    val clipboard = LocalClipboard.current
+
+    suspend fun copyRowText(row: ChatRow) {
+        val text = when (row) {
+            is ChatRow.UserRow -> row.msg.text
+            is ChatRow.AssistantRow -> row.msg.text
+            is ChatRow.ThinkingGroup -> row.entries.joinToString("\n\n") { it.thinkingText }
+            is ChatRow.SystemPill -> row.text
+        }
+        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(null, text)))
+    }
+
+    fun toast(message: String) {
+        listScope.launch { snackbarHostState.showSnackbar(message) }
     }
 
     Scaffold(
@@ -163,39 +206,27 @@ fun ChatScreen(
         },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(8.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = { inputText = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text("Сообщение…") },
+                Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+                    InputArea(
+                        input = inputText,
+                        onInputChange = { inputText = it },
+                        attachments = attachments,
+                        onAddAttachments = { attachments = attachments + it },
+                        onRemoveAttachment = { i -> attachments = attachments.toMutableList().also { it.removeAt(i) } },
+                        sentPending = sentState == SentState.SENT_PENDING,
                         enabled = activeCtxId != null,
-                        maxLines = 4,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    IconButton(
-                        onClick = {
-                            viewModel.sendText(inputText)
-                            inputText = ""
+                        onSend = {
+                            // Чистим поле только если сообщение реально dispatch'нуто (guard VM).
+                            if (viewModel.sendText(inputText, attachments)) {
+                                inputText = ""
+                                attachments = emptyList()
+                            }
                         },
-                        enabled = activeCtxId != null && inputText.isNotBlank(),
-                    ) {
-                        Text("➤", fontSize = 20.sp)
-                    }
-                }
-                if (sentState == SentState.SENT) {
-                    Text(
-                        text = "Отправлено…",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
                     )
                 }
             }
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         Box(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
@@ -206,8 +237,25 @@ fun ChatScreen(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(messages.size) { i ->
-                    TempMessageRow(messages[i])
+                items(rows) { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            MessageRow(
+                                row = row,
+                                agentName = nameOf,
+                                onToast = ::toast,
+                            )
+                        }
+                        if (row !is ChatRow.SystemPill) {
+                            RowMenuButton(
+                                onCopy = { listScope.launch { copyRowText(row) } },
+                                onTruncate = { truncateTarget = row.msgIndex },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -220,9 +268,9 @@ fun ChatScreen(
                 )
             }
 
-            if (!isNearBottom && messages.isNotEmpty()) {
+            if (!isNearBottom && rows.isNotEmpty()) {
                 Button(
-                    onClick = { listScope.launch { listState.animateScrollToItem(messages.lastIndex) } },
+                    onClick = { listScope.launch { listState.animateScrollToItem(rows.lastIndex) } },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
                 ) {
                     Text("↓ к последнему")
@@ -245,6 +293,53 @@ fun ChatScreen(
                     ChainWaitingBanner(agentName = nameOf(agentId))
                 }
             }
+        }
+    }
+
+    // Confirm-dialog «Удалить историю начиная с этого сообщения?» (web ChatComponent handleTruncate).
+    truncateTarget?.let { idx ->
+        AlertDialog(
+            onDismissRequest = { truncateTarget = null },
+            title = { Text("Удалить историю?") },
+            text = { Text("Удалить историю начиная с этого сообщения? Хвост будет удалён включительно.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.truncateHistory(idx)
+                    truncateTarget = null
+                }) {
+                    Text("Удалить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { truncateTarget = null }) { Text("Отмена") }
+            },
+        )
+    }
+}
+
+// ============ Рендер строк ============
+
+/**
+ * ⋮-меню строки (web MessageRow.tsx MessageMenu): Копировать / Удалить историю
+ * с этой строки. Рендер самой строки — [MessageRow] из ui/chat/MessageRow.kt;
+ * меню держим здесь в обёртке вокруг него.
+ */
+@Composable
+private fun RowMenuButton(
+    onCopy: () -> Unit,
+    onTruncate: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menuOpen = true }) {
+            Text("⋮", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(text = { Text("Копировать") }, onClick = { menuOpen = false; onCopy() })
+            DropdownMenuItem(
+                text = { Text("Удалить историю с этой строки", color = MaterialTheme.colorScheme.error) },
+                onClick = { menuOpen = false; onTruncate() },
+            )
         }
     }
 }
@@ -271,39 +366,6 @@ private fun RunningIndicator(agentName: String) {
             text = "$agentName работает…",
             style = MaterialTheme.typography.labelSmall,
             color = LocalSemanticColors.current.run,
-        )
-    }
-}
-
-/**
- * ВРЕМЕННЫЙ рендер сообщения (волна 2 заменит на rows/MessageRow из параллельной работы):
- * ролевая эмодзи-префикса [U]/[A]/[S] (+ [💭] для thinking) и agentId.
- */
-@Composable
-private fun TempMessageRow(msg: ChatMessage, modifier: Modifier = Modifier) {
-    val semantic = LocalSemanticColors.current
-    val prefix = when (msg.role) {
-        ChatRole.USER -> "[U]"
-        ChatRole.ASSISTANT -> "[A]"
-        ChatRole.SYSTEM -> "[S]"
-    }
-    val agentTag = msg.agentId?.let { " $it" } ?: ""
-    Column(modifier.fillMaxWidth()) {
-        if (!msg.thinking.isNullOrBlank()) {
-            Text(
-                text = "[💭]$agentTag ${msg.thinking}",
-                style = MaterialTheme.typography.bodySmall,
-                color = semantic.thinking,
-            )
-            Spacer(Modifier.height(2.dp))
-        }
-        Text(
-            text = "$prefix$agentTag  ${msg.text}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = when (msg.role) {
-                ChatRole.SYSTEM -> MaterialTheme.colorScheme.onSurfaceVariant
-                else -> MaterialTheme.colorScheme.onSurface
-            },
         )
     }
 }
