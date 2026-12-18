@@ -704,19 +704,28 @@ private fun SectionField(
     content: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(text = label, style = MaterialTheme.typography.labelLarge)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (!help.isNullOrBlank()) {
             Text(
                 text = help,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         content()
     }
 }
 
-/** Числовое поле с подписью/help/ошибкой валидации (NumberKeyboard). */
+/** Числовое поле с подписью/help/ошибкой валидации (NumberKeyboard).
+ * Заголовок — одна строка с ellipsis (не переносится), описание — максимум две
+ * строки с ellipsis (фидбек владельца 18 дек, секция «Ограничения»). */
 @Composable
 private fun LabeledNumberField(
     label: String,
@@ -727,12 +736,19 @@ private fun LabeledNumberField(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(text = label, style = MaterialTheme.typography.labelLarge)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (help != null) {
             Text(
                 text = help,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         OutlinedTextField(
