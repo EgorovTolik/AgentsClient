@@ -27,8 +27,8 @@ class AppSettingsRepository(private val context: Context) {
         private val KEY_SERVER_URL = stringPreferencesKey("server_url")
         private val KEY_AUTH_TOKEN = stringPreferencesKey("auth_token")
 
-        /** Адрес по умолчанию для эмулятора Android (host-машина = 10.0.2.2). */
-        const val DEFAULT_SERVER_URL = "http://10.0.2.2:3000"
+        /** Адрес сервера по умолчанию — LAN-сервер владельца multiagents. */
+        const val DEFAULT_SERVER_URL = "http://192.168.0.11:3000"
     }
 
     val settings: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->

@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -15,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -73,11 +75,23 @@ fun RootApp(
     // экрана) обрабатывают их штатным образом.
     Box(modifier = Modifier.fillMaxSize()) {
         when {
-            showConnect -> Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+            // Фон из colorScheme активной темы: защита от рассинхрона uiMode и окна
+            // (эмуляторные тосты uimode рендерили dark-токены на белом фоне окна —
+            // «бледный текст» 18 дек). Схема всегда самосогласована с фоном.
+            showConnect -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .safeDrawingPadding(),
+            ) {
                 ConnectScreen(
                     defaultUrl = AppSettingsRepository.DEFAULT_SERVER_URL,
                     initialUrl = settings!!.serverUrl,
-                    initialToken = settings!!.token,
+                    initialToken = settings!!.token.ifBlank {
+                        // Дефолтный токен из local.properties (BuildConfig) — только на машине
+                        // разработчика; в репозиторий секрет не попадает.
+                        BuildConfig.DEFAULT_SERVER_TOKEN
+                    },
                     errorText = if (authRejected) TOKEN_REJECTED_MESSAGE else null,
                     onSaved = { url, token ->
                         authRejected = false

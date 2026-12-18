@@ -4,6 +4,20 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// Локальные дефолты подключения (gitignored local.properties в корне):
+//   default.server.url=http://192.168.0.11:3000
+//   default.server.token=<authToken сервера>
+// Секрет живёт только на машине разработчика и НЕ попадает ни в код, ни в git.
+val localProps: Map<String, String> = run {
+    val f = rootProject.file("local.properties")
+    if (!f.exists()) emptyMap() else f.readLines()
+        .filter { it.contains('=') && !it.startsWith("#") }
+        .mapNotNull { line ->
+            val i = line.indexOf('=')
+            line.substring(0, i).trim() to line.substring(i + 1).trim()
+        }.toMap()
+}
+
 android {
     namespace = "soft.eac.agentsclient"
     compileSdk {
@@ -21,6 +35,12 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField(
+            "String",
+            "DEFAULT_SERVER_TOKEN",
+            "\"${localProps["default.server.token"] ?: ""}\"",
+        )
     }
 
     buildTypes {
@@ -37,6 +57,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
