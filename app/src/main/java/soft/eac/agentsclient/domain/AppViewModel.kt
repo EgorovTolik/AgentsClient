@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import soft.eac.agentsclient.data.model.CliMsg
+import soft.eac.agentsclient.data.model.Plan
+import soft.eac.agentsclient.data.model.StepStatus
 import soft.eac.agentsclient.data.model.WsFile
 import soft.eac.agentsclient.data.net.MultiagentsApi
 import soft.eac.agentsclient.data.repo.AppStateStore
@@ -232,6 +234,24 @@ class AppViewModel(
     /** Отменить подтверждаемую передачу активного контекста (cancel_handoff). */
     fun cancelPendingHandoff() {
         store.activeCtxId.value?.let { ws.send(CliMsg.CancelHandoff(it)) }
+    }
+
+    // ---------- Планы (WP-3.1) ----------
+
+    /**
+     * Активный план контекста (plans[activeCtxId]). null — плана нет / ещё загружается;
+     * заглушка «Загрузка…» ставится PlansRepo.loadForContext при context_loaded.
+     */
+    fun activePlan(): Plan? = store.activeCtxId.value?.let { store.plans.value[it] }
+
+    /**
+     * Оптимистичная смена статуса шага активного плана (App.tsx handlePlanStepStatus →
+     * PlansRepo.setStepStatusOptimistic: мгновенный патч + REST + откат; ошибка — sticky-тост).
+     * No-op, если активный контекст не выбран.
+     */
+    fun setStepStatus(stepId: String, status: StepStatus) {
+        val ctxId = store.activeCtxId.value ?: return
+        store.setPlanStepStatus(ctxId, stepId, status)
     }
 
     /** Перечитать размеры контекстов (заготовка для drawer; ошибки — тосты в волне 2). */

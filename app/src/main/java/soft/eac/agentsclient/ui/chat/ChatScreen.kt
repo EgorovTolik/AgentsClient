@@ -67,7 +67,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import soft.eac.agentsclient.data.model.Handoff
+import soft.eac.agentsclient.data.model.Plan
 import soft.eac.agentsclient.data.repo.DECISION_TEXTS
+import soft.eac.agentsclient.data.repo.PlanUtils
 import soft.eac.agentsclient.data.repo.RecoveryEntry
 import soft.eac.agentsclient.data.repo.RecoveryEventType
 import soft.eac.agentsclient.domain.AppViewModel
@@ -75,6 +77,8 @@ import soft.eac.agentsclient.domain.Attachment
 import soft.eac.agentsclient.domain.SentState
 import soft.eac.agentsclient.ui.chat.rows.ChatRow
 import soft.eac.agentsclient.ui.chat.rows.buildChatRows
+import soft.eac.agentsclient.ui.plans.PlanEditorModal
+import soft.eac.agentsclient.ui.plans.PlanStatusBadge
 import soft.eac.agentsclient.ui.theme.LocalSemanticColors
 
 /**
@@ -101,6 +105,7 @@ fun ChatScreen(
     val pendingHandoff by viewModel.pendingHandoff.collectAsStateWithLifecycle()
     val recoveryCounts by viewModel.recoveryCounts.collectAsStateWithLifecycle()
     val recoveryHistories by viewModel.recoveryHistories.collectAsStateWithLifecycle()
+    val plans by viewModel.plans.collectAsStateWithLifecycle()
     val sentState by viewModel.sentState.collectAsStateWithLifecycle()
 
     val listState = rememberLazyListState()
@@ -116,6 +121,8 @@ fun ChatScreen(
     var truncateTarget by remember { mutableStateOf<Int?>(null) }
     // Модалка истории восстановлений цепочки (🔄-бейдж в топбаре).
     var showRecoveryHistory by remember { mutableStateOf(false) }
+    // Модалка редактора плана (📋-бейдж в топбаре; PlanEditorModal.tsx).
+    var showPlanEditor by remember { mutableStateOf(false) }
 
     val nameOf: (String?) -> String = { id ->
         agents.firstOrNull { it.id == id }?.name ?: (id ?: "—")
@@ -123,6 +130,10 @@ fun ChatScreen(
     val runningAgentId = activeCtxId?.let { runnings[it] }
     val recoveryCount = activeCtxId?.let { recoveryCounts[it] } ?: 0
     val chainWaitingAgentId = activeCtxId?.let { waitingAgents[it] }
+    // Активный план контекста (PlansRepo); бейдж рендерится только при наличии шагов —
+    // условие `planProgress &&` в ChatHeader.tsx (planProgressOf == null без шагов).
+    val activePlan: Plan? = activeCtxId?.let { plans[it] }
+    val hasPlanSteps = activePlan?.let { PlanUtils.planProgressOf(it) } != null
 
     // Тосты композера (offline/evictedOlder/watchdog) + ошибки WS + уведомления агента → Snackbar.
     // Sticky-уведомления — без таймера, до тапа по «OK» (web notify(text, { sticky })).
@@ -211,6 +222,14 @@ fun ChatScreen(
                     }
                 },
                 actions = {
+                    if (activePlan != null && hasPlanSteps) {
+                        // 📋-бейдж плана между именем контекста и 🔄 (ChatHeader.tsx).
+                        PlanStatusBadge(
+                            plan = activePlan,
+                            onClick = { showPlanEditor = true },
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
+                    }
                     if (recoveryCount > 0) {
                         // 🔄-бейдж кликабелен → модалка истории восстановлений (RecoveryHistoryModal.tsx).
                         Surface(
@@ -336,6 +355,17 @@ fun ChatScreen(
             entries = recoveryHistories[activeCtxId] ?: emptyList(),
             nameOf = nameOf,
             onDismiss = { showRecoveryHistory = false },
+        )
+    }
+
+    // Редактор плана (клик по 📋-бейджу; PlanEditorModal.tsx). План берётся из состояния —
+    // при план_deleted/plan_updated модалка отработает на актуальном снимке.
+    if (showPlanEditor) {
+        PlanEditorModal(
+            plan = activePlan,
+            onClose = { showPlanEditor = false },
+            onStatusChange = { stepId, status -> viewModel.setStepStatus(stepId, status) },
+            onCreateClick = { toast("Создание плана — скоро") },
         )
     }
 

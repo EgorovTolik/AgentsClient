@@ -182,17 +182,20 @@ deleteContext/prepareArchive. Скачивание файла архива — �
 
 ## Фаза 3. Планы
 
-### WP-3.1. Состояние планов — `pending`
-- Зеркало usePlansState.ts: загрузка active-plan (GET /api/contexts/:id/active-plan),
-  события plan_created/plan_updated/plan_deleted, initFromContexts(activePlanId).
+### WP-3.1. Состояние планов — `done`
+_Итог:_ PlansRepo + PlanUtils — в составе data/repo (WP-1.3): загрузка active-plan,
+plan_created/updated/deleted, optimistic setStepStatus с откатом. VM-прокидка:
+activePlan()/setStepStatus → PlansRepo.setStepStatusOptimistic (AppViewModel). Тесты
+PlansWiringTest 4.
 
-### WP-3.2. Редактор плана (PlanEditorModal) — `pending`
-- PlanStatusBadge в хедере чата: «📋 done/total (p%)», цвет по статусу плана
-  (planning=yellow/executing=blue/completed=green/archived=gray); клик → модалка.
-- Дерево шагов (вложенные подпланы через planFile), статусы pending/in_progress/done/blocked,
-  сворачиваемые подшаги; прогресс-бар (рекурсивный подсчёт planProgressOf).
-- Смена статуса: optimistic patch → POST .../steps/:stepId/status → откат + sticky тост при ошибке
-  (логика из App.tsx handlePlanStepStatus, rollback против свежего дерева).
+### WP-3.2. Редактор плана (PlanEditorModal) — `done` (субагент Qwen4 high)
+_Итог:_ `ui/plans/PlanStatusBadge.kt` («📋 done/total (p%)», цвет по статусу плана,
+только при наличии шагов) + `ui/plans/PlanEditorModal.kt` (full-screen Dialog: заголовок/
+описание/статус, прогресс-бар planProgressOf, сворачиваемое дерево шагов, чекбокс
+done⇄in_progress, ⋯→DropdownMenu 4 статусов, пустое состояние + заготовка создания;
+статусы через vm.setStepStatus optimistic+откат). Бейдж в топбаре ChatScreen между именем
+контекста и 🔄. Верификация оркестратора: BUILD SUCCESSFUL, **167/167 тестов**.
+Отчёт: flow-ai/results-wp-3-plans.md.
 
 ## Фаза 4. Агенты и навыки
 
