@@ -483,7 +483,9 @@ fun ChatScreen(
             ) {
                 SmallFloatingActionButton(
                     onClick = {
-                        listScope.launch { listState.animateScrollToItem(listItems.lastIndex) }
+                        // Мгновенно, без прокрутки-анимации: пользователь просит «прыжок»
+                        // к последнему сообщению по кнопке (фидбек владельца 19 дек).
+                        listScope.launch { listState.scrollToItem(listItems.lastIndex) }
                     },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
