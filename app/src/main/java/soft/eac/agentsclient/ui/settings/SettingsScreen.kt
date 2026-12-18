@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -38,7 +37,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
@@ -582,6 +581,10 @@ private fun ProvidersSection(
     form: SettingsFormData,
     onFormChange: ((SettingsFormData) -> SettingsFormData) -> Unit,
 ) {
+    // Удаление провайдера — через подтверждение и из заголовка карточки-секции, чтобы поля
+    // ввода не сдвигались (фидбек владельца 18 дек: ✕ инлайн резал поле id, а Card-фон
+    // выпирал из тёмной палитры). Секция провайдера — плоский grouped-list как остальные.
+    var pendingDeleteIndex by remember { mutableStateOf<Int?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsSectionHeader("Провайдеры")
         if (form.providers.isEmpty()) {
@@ -592,42 +595,47 @@ private fun ProvidersSection(
             )
         }
         form.providers.forEachIndexed { index, entry ->
-            Card {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = entry.id,
-                            onValueChange = { v -> updateProviderEntry(onFormChange, index) { it.copy(id = v) } },
-                            singleLine = true,
-                            placeholder = { Text("id (например eac-mac-ai)") },
-                            modifier = Modifier.weight(1f),
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Провайдер ${index + 1}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { pendingDeleteIndex = index }) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = "Удалить провайдера ${entry.id}",
+                            tint = MaterialTheme.colorScheme.error,
                         )
-                        IconButton(onClick = {
-                            onFormChange { it.copy(providers = it.providers.filterIndexed { i, _ -> i != index }) }
-                        }) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = "Удалить провайдера",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
                     }
-                    OutlinedTextField(
-                        value = entry.url,
-                        onValueChange = { v -> updateProviderEntry(onFormChange, index) { it.copy(url = v) } },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        placeholder = { Text("URL (например http://localhost:44221)") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    SecretTextField(
-                        value = entry.apiKey,
-                        placeholder = if (entry.apiKey.trim() == MASKED_SECRET) "$MASKED_SECRET — ключ сохранён" else "API key",
-                        savedNote = entry.apiKey.trim() == MASKED_SECRET,
-                        onValueChange = { v -> updateProviderEntry(onFormChange, index) { it.copy(apiKey = v) } },
-                    )
                 }
+                OutlinedTextField(
+                    value = entry.id,
+                    onValueChange = { v -> updateProviderEntry(onFormChange, index) { it.copy(id = v) } },
+                    singleLine = true,
+                    placeholder = { Text("id (например eac-mac-ai)") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = entry.url,
+                    onValueChange = { v -> updateProviderEntry(onFormChange, index) { it.copy(url = v) } },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    placeholder = { Text("URL (например http://localhost:44221)") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                SecretTextField(
+                    value = entry.apiKey,
+                    placeholder = if (entry.apiKey.trim() == MASKED_SECRET) "$MASKED_SECRET — ключ сохранён" else "API key",
+                    savedNote = entry.apiKey.trim() == MASKED_SECRET,
+                    onValueChange = { v -> updateProviderEntry(onFormChange, index) { it.copy(apiKey = v) } },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
         OutlinedButton(
@@ -638,6 +646,25 @@ private fun ProvidersSection(
             Icon(Icons.Filled.Add, contentDescription = null)
             Spacer(Modifier.width(6.dp))
             Text("Добавить провайдера")
+        }
+
+        // Подтверждение удаления (деструктивное действие без Undo).
+        pendingDeleteIndex?.let { idx ->
+            val targetId = form.providers.getOrNull(idx)?.id.orEmpty()
+            AlertDialog(
+                onDismissRequest = { pendingDeleteIndex = null },
+                title = { Text("Удалить провайдера?") },
+                text = { Text("Провайдер «$targetId» будет удалён из списка. Изменение применится на сервере при сохранении.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onFormChange { f -> f.copy(providers = f.providers.filterIndexed { i, _ -> i != idx }) }
+                        pendingDeleteIndex = null
+                    }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDeleteIndex = null }) { Text("Отмена") }
+                },
+            )
         }
     }
 }
