@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Монохромный слой (Android 13+ themed icons), вариант 5: три пузыря контуром. -->
+<!-- Монохромный слой (Android 13+ themed icons), вариант 6: гекс-улей с узлами. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -7,14 +7,14 @@
     android:viewportHeight="108">
     <path
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="3.5"
-        android:pathData="M48,27 H60 A7,7 0 0 1 67,34 V40 A7,7 0 0 1 60,47 H48 A7,7 0 0 1 41,40 V34 A7,7 0 0 1 48,27 Z" />
-    <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="3.5"
-        android:pathData="M33,53 H43 A6,6 0 0 1 49,59 V65 A6,6 0 0 1 43,71 H33 A6,6 0 0 1 27,65 V59 A6,6 0 0 1 33,53 Z" />
-    <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="3.5"
-        android:pathData="M65,53 H75 A6,6 0 0 1 81,59 V65 A6,6 0 0 1 75,71 H65 A6,6 0 0 1 59,65 V59 A6,6 0 0 1 65,53 Z" />
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round"
+        android:pathData="M54,32 L73.1,43 L73.1,65 L54,76 L34.9,65 L34.9,43 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M50,32 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M30.9,43 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M30.9,65 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M50,76 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M69.1,65 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M69.1,43 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M47.5,54 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0 Z" />
 </vector>

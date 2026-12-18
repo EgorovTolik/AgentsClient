@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Вариант 5: «рой агентов» — три речевых пузыря треугольником (multiagents: каждый агент
+  реплика). Тона: белый / Indigo200 / Indigo300 на ночном фоне. Safe-zone ~66dp.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Пузырь 1 (верх, центр): белый. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48,27 H60 A7,7 0 0 1 67,34 V40 A7,7 0 0 1 60,47 H48 A7,7 0 0 1 41,40 V34 A7,7 0 0 1 48,27 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M47,46 L43,54 L54,47 Z" />
+
+    <!-- Пузырь 2 (лево-низ): Indigo200. -->
+    <path
+        android:fillColor="#FFC7D2FE"
+        android:pathData="M33,53 H43 A6,6 0 0 1 49,59 V65 A6,6 0 0 1 43,71 H33 A6,6 0 0 1 27,65 V59 A6,6 0 0 1 33,53 Z" />
+    <path
+        android:fillColor="#FFC7D2FE"
+        android:pathData="M35,70 L31,77 L43,70 Z" />
+
+    <!-- Пузырь 3 (право-низ): Indigo300. -->
+    <path
+        android:fillColor="#FFA5B4FC"
+        android:pathData="M65,53 H75 A6,6 0 0 1 81,59 V65 A6,6 0 0 1 75,71 H65 A6,6 0 0 1 59,65 V59 A6,6 0 0 1 65,53 Z" />
+    <path
+        android:fillColor="#FFA5B4FC"
+        android:pathData="M73,70 L77,77 L65,70 Z" />
+</vector>
