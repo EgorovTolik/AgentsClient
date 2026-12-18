@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -153,8 +154,12 @@ fun AppRoot(
                 }
             },
         ) {
+            // Insets НЕ потребляем: у каждого экрана NavHost свой Scaffold + TopAppBar
+            // (штатный edge-to-edge), а ModalDrawerSheet сам применяет DrawerDefaults.
+            // systemBars-паддинг здесь дублировал бы их отступы («воздух» сверху в чате).
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
+                contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
                 snackbarHost = { SnackbarHost(sidebarSnackHost) },
             ) { innerPadding ->
                 // Открытие drawer'а — перечитать размеры контекстов для бейджей в строках.

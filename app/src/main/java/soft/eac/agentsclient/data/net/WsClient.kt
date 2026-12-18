@@ -236,6 +236,10 @@ class WsClient(
                     // reauth-право заново (web iter4 #3, итер. #5 #1).
                     reauth.recordOpen()
                 }
+                // Статус CONNECTED иначе не выставляется нигде: skillsEnabled в чате
+                // (connection == CONNECTED) был бы false навсегда — пункт «🧩 Навыки…»
+                // меню «📎» и пилюля SkillsPicker'а никогда бы не активировались.
+                setStatus(ConnStatus.CONNECTED)
                 flushOutbox(webSocket)
                 try {
                     onReconnect?.invoke()

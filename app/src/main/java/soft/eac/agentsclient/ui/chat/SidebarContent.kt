@@ -182,6 +182,10 @@ fun SidebarContent(
     var renamingId by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
 
+    // Секция «АГЕНТЫ» в footer свёрнута по умолчанию (фидбек владельца); состояние живёт
+    // только пока открыт drawer — это ок по спеке задачи.
+    var agentsExpanded by remember { mutableStateOf(false) }
+
     fun confirmRename() {
         val id = renamingId ?: return
         renamingId = null // гасим до потери фокуса, чтобы onBlur не вызвал повторно
@@ -293,39 +297,55 @@ fun SidebarContent(
             }
         }
 
-        // ---------- Footer: агенты ----------
+        // ---------- Footer: агенты (сворачиваемый, collapsed по умолчанию) ----------
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(Modifier.padding(12.dp)) {
-            Text(
-                text = "АГЕНТЫ",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Medium,
-            )
-            Spacer(Modifier.height(6.dp))
-            agents.forEach { agent ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Бейдж id с цветной рамкой (web: agentColor(a.id) → border-*-500).
-                    val c = Color(agentColorHex(agent.id))
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .border(width = 1.dp, color = c, shape = RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp, vertical = 1.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { agentsExpanded = !agentsExpanded }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "АГЕНТЫ",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = if (agentsExpanded) "▾" else "▸",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (agentsExpanded) {
+                Spacer(Modifier.height(6.dp))
+                agents.forEach { agent ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(text = agent.id, fontSize = 10.sp, color = c, maxLines = 1)
+                        // Бейдж id с цветной рамкой (web: agentColor(a.id) → border-*-500).
+                        val c = Color(agentColorHex(agent.id))
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .border(width = 1.dp, color = c, shape = RoundedCornerShape(4.dp))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        ) {
+                            Text(text = agent.id, fontSize = 10.sp, color = c, maxLines = 1)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = agent.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = agent.name,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }

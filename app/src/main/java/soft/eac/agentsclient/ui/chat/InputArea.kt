@@ -1,6 +1,5 @@
 package soft.eac.agentsclient.ui.chat
 
-import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -19,27 +18,32 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -47,8 +51,12 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,7 +66,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import soft.eac.agentsclient.data.model.SkillInfo
 import soft.eac.agentsclient.domain.Attachment
-import soft.eac.agentsclient.ui.skills.SkillPicker
+import soft.eac.agentsclient.ui.skills.SkillPickerSheet
 
 // ============ Чтение URI → Attachment (общий хелпер пикеров и paste) ============
 
@@ -102,8 +110,10 @@ internal suspend fun readUriAttachments(context: Context, uris: List<Uri>): List
 /**
  * Панель ввода сообщения (зеркало web InputArea.tsx + useChatSend): авто-раскрывающееся поле
  * (56dp → 192dp), Enter = отправка, Shift+Enter = перенос строки, кнопка ➤ (indigo, disabled
- * при пустом тексте без вложений и пока ждём подтверждение), вложения 🖼/📎 с превью-чипами
- * (image 64dp / файл 📄 имя+размер) и крестиком удаления, paste-изображений из буфера.
+ * при пустом тексте без вложений и пока ждём подтверждение), ЕДИНА кнопка «📎» с контекстным
+ * меню (изображение/документ/навыки) и счётчик применённых навыков бейджем над иконкой,
+ * вложения с превью-чипами (image 64dp / файл 📄 имя+размер) и крестиком удаления.
+ * Кнопки «paste из буфера» нет (фидбек владельца: «можно убрать — есть обычное поле ввода»).
  *
  * Выбор многострочности на Android упрощён относительно веба: Enter отправляет (софт-клавиатура
  * не различает Shift), многострочный ввод доступен физическим клавиатурам через Shift+Enter
@@ -131,6 +141,14 @@ fun InputArea(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    // Тап по полю: гарантированный фокус + поднятие IME (SoftwareKeyboardController).
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    // Меню «📎» и bottom-sheet навыков открываются программно.
+    var attachMenuOpen by remember { mutableStateOf(false) }
+    var skillsSheetOpen by remember { mutableStateOf(false) }
+
     // State-based TextFieldState (миграция с deprecated value/onValueChange-перегруза):
     // внешние изменения (очистка после отправки, paste-текст) льём в поле, обратный поток —
     // в onInputChange. LaunchedEffect по key input не зацикливается (равенство строк).
@@ -153,19 +171,6 @@ fun InputArea(
         ActivityResultContracts.GetMultipleContents()
     ) { uris -> addUris(uris) }
 
-    // Paste-изображений (web onPaste): ClipboardManager.primaryClip → URI → тот же путь чтения.
-    fun pasteFromClipboard() {
-        val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.primaryClip
-            ?: return
-        val item = clip.getItemAt(0)
-        val uri = item.uri
-        if (uri != null && context.contentResolver.getType(uri)?.startsWith("image/") == true) {
-            addUris(listOf(uri))
-        } else {
-            item.text?.toString()?.takeIf { it.isNotEmpty() }?.let { onInputChange(input + it) }
-        }
-    }
-
     val canSend = enabled && !sentPending && (input.isNotBlank() || attachments.isNotEmpty())
 
     Column(modifier.fillMaxWidth()) {
@@ -182,26 +187,68 @@ fun InputArea(
         }
 
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            IconButton(
-                onClick = {
-                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                },
-                enabled = enabled,
-            ) {
-                Text("🖼", fontSize = 18.sp)
+            // Едина кнопка «📎» с контекстным меню: изображение / документ / навыки.
+            // Счётчик применённых навыков — бейдж поверх иконки (информация не теряется).
+            Box {
+                IconButton(onClick = { attachMenuOpen = true }, enabled = enabled) {
+                    Box {
+                        Text("📎", fontSize = 18.sp)
+                        if (appliedSkills.isNotEmpty()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = MaterialTheme.shapes.extraSmall,
+                                modifier = Modifier.align(Alignment.TopEnd),
+                            ) {
+                                Text(
+                                    text = "${appliedSkills.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                DropdownMenu(
+                    expanded = attachMenuOpen,
+                    onDismissRequest = { attachMenuOpen = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("🖼 Изображение") },
+                        enabled = enabled,
+                        onClick = {
+                            attachMenuOpen = false
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("📄 Документ") },
+                        enabled = enabled,
+                        onClick = {
+                            attachMenuOpen = false
+                            filePicker.launch("*/*")
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("🧩 Навыки…") },
+                        enabled = skillsEnabled,
+                        onClick = {
+                            attachMenuOpen = false
+                            skillsSheetOpen = true
+                        },
+                    )
+                }
             }
-            IconButton(onClick = { filePicker.launch("*/*") }, enabled = enabled) {
-                Text("📎", fontSize = 18.sp)
+            if (skillsSheetOpen) {
+                SkillPickerSheet(
+                    skills = skills,
+                    appliedSkills = appliedSkills,
+                    onApply = onApplySkills,
+                    onDismiss = { skillsSheetOpen = false },
+                )
             }
-            IconButton(onClick = ::pasteFromClipboard, enabled = enabled) {
-                Text("📋", fontSize = 18.sp)
-            }
-            SkillPicker(
-                skills = skills,
-                appliedSkills = appliedSkills,
-                onApply = onApplySkills,
-                enabled = skillsEnabled,
-            )
 
             // Авто-раскрытие: MultiLine(2..8 строк) растёт с контентом и скроллит внутренне;
             // heightIn 56..192dp — страховка границ (≈ min 3.5rem / max 12rem из веба).
@@ -227,8 +274,22 @@ fun InputArea(
                     ),
                     lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
                     // Enter = отправка; Shift+Enter — не перехватываем (перенос строки).
+                    // Тап по полю: явный фокус + поднятие клавиатуры (Initial-pass наблюдатель
+                    // не потребляет события — курсор/выделение в тексте работают как обычно).
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.changes.any { it.changedToDownIgnoreConsumed() }) {
+                                        focusRequester.requestFocus()
+                                        keyboardController?.show()
+                                    }
+                                }
+                            }
+                        }
                         .onPreviewKeyEvent { event ->
                             if (event.key == Key.Enter && event.type == KeyEventType.KeyDown && !event.isShiftPressed) {
                                 onSend()

@@ -4,9 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,24 +66,30 @@ fun RootApp(
         if (!authRejected && showConnect && settings?.isConfigured == true) showConnect = false
     }
 
-    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+    // Insets-дубль убран: здесь НЕ было внешнего Scaffold — раньше его systemBars-padding
+    // дублировал padding внутри AppRoot и status-bar-паддинг TopAppBar'а чата («большой
+    // отступ сверху»). Теперь edge-to-edge-инсеты принадлежат каждому экрану: ConnectScreen
+    // получает safeDrawingPadding сам, а AppRoot/ChatScreen (Scaffold + TopAppBar у каждого
+    // экрана) обрабатывают их штатным образом.
+    Box(modifier = Modifier.fillMaxSize()) {
         when {
-            showConnect -> ConnectScreen(
-                defaultUrl = AppSettingsRepository.DEFAULT_SERVER_URL,
-                initialUrl = settings!!.serverUrl,
-                initialToken = settings!!.token,
-                errorText = if (authRejected) TOKEN_REJECTED_MESSAGE else null,
-                onSaved = { url, token ->
-                    authRejected = false
-                    scope.launch { settingsRepo.save(url, token) }
-                    showConnect = false
-                },
-            )
+            showConnect -> Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+                ConnectScreen(
+                    defaultUrl = AppSettingsRepository.DEFAULT_SERVER_URL,
+                    initialUrl = settings!!.serverUrl,
+                    initialToken = settings!!.token,
+                    errorText = if (authRejected) TOKEN_REJECTED_MESSAGE else null,
+                    onSaved = { url, token ->
+                        authRejected = false
+                        scope.launch { settingsRepo.save(url, token) }
+                        showConnect = false
+                    },
+                )
+            }
 
             else -> AppRoot(
                 viewModelStoreOwner = viewModelStoreOwner,
                 settingsRepo = settingsRepo,
-                modifier = Modifier.padding(innerPadding),
             )
         }
     }

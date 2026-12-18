@@ -58,11 +58,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import android.content.ClipData
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.clickable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -261,7 +262,16 @@ fun ChatScreen(
         },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
-                Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+                // imePadding: поле ввода остаётся видимым над клавиатурой (список чата
+                // уезжает вверх); navigationBarsPadding — нижний системный отступ (edge-to-edge,
+                // внешний Scaffold insets больше не потребляет — см. AppRoot).
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .padding(8.dp),
+                ) {
                     InputArea(
                         input = inputText,
                         onInputChange = { inputText = it },

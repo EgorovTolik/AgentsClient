@@ -37,12 +37,14 @@ import soft.eac.agentsclient.ui.theme.LocalSemanticColors
 private val Indigo600 = Color(0xFF4F46E5)
 
 /**
- * Кнопка «🧩 Навыки» + нижний лист выбора навыков для текущего чата (WP-4.2; зеркало web SkillPicker.tsx).
- * Выбор живёт ВНУТРИ пикера (локальное [SkillSelection]): чекбоксы копят выбор, кнопка
- * «Применить» (indigo, disabled при пустом выборе) вызывает [onApply] с id выбранных, затем
- * сбрасывает выбор и закрывает шит. Чипов над полем ввода нет — выбор виден только внутри шита.
- * Состояния строк: обычный — доступен, клик переключает выбор; зелёный — выбран; серый —
- * уже применён к контексту (не кликабелен, метка «(применён)»).
+ * Кнопка «🧩 Навыки» + нижний лист выбора навыков (WP-4.2; зеркало web SkillPicker.tsx).
+ * Триггер и контент разделены: сам лист вынесен в переиспользуемый [SkillPickerSheet]
+ * (InputArea открывает его программно из ☰-меня «📎»); [SkillPicker] — совместимая обёртка
+ * «свой триггер + шит». Выбор копят локальный [SkillSelection]: чекбоксы копят выбор,
+ * кнопка «Применить» (indigo, disabled при пустом выборе) вызывает [onApply] с id выбранных,
+ * затем сбрасывает выбор и закрывает шит. Чипов над полем ввода нет — выбор виден только
+ * внутри шита. Состояния строк: обычный — доступен, клик переключает выбор; зелёный — выбран;
+ * серый — уже применён к контексту (не кликабелен, метка «(применён)»).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,9 +56,6 @@ fun SkillPicker(
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
-    val selection = remember { SkillSelection() }
-    val selectedIds by selection.selected.collectAsStateWithLifecycle()
-    val semantic = LocalSemanticColors.current
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -92,66 +91,92 @@ fun SkillPicker(
     }
 
     if (open) {
-        ModalBottomSheet(onDismissRequest = { open = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-            ) {
+        SkillPickerSheet(
+            skills = skills,
+            appliedSkills = appliedSkills,
+            onApply = onApply,
+            onDismiss = { open = false },
+        )
+    }
+}
+
+/**
+ * Контент нижнего листа выбора навыков — отдельно от триггера, чтобы открываться
+ * программно (DropdownMenu «📎» в InputArea). Выбор копят локальный [SkillSelection];
+ * «Применить» вызывает [onApply], сбрасывает выбор и закрывает лист через [onDismiss].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SkillPickerSheet(
+    skills: List<SkillInfo>,
+    appliedSkills: List<String>,
+    onApply: (List<String>) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selection = remember { SkillSelection() }
+    val selectedIds by selection.selected.collectAsStateWithLifecycle()
+    val semantic = LocalSemanticColors.current
+
+    ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+        ) {
+            Text(
+                text = "Навыки для этого чата",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+            )
+            if (skills.isEmpty()) {
                 Text(
-                    text = "Навыки для этого чата",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                    text = "Навыков пока нет.\nСоздайте их на странице «Навыки».",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp),
                 )
-                if (skills.isEmpty()) {
-                    Text(
-                        text = "Навыков пока нет.\nСоздайте их на странице «Навыки».",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 16.dp),
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(bottom = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        skills.forEach { skill ->
-                            SkillPickerRow(
-                                skill = skill,
-                                applied = appliedSkills.contains(skill.id),
-                                selected = skill.id in selectedIds,
-                                onToggle = { selection.toggle(skill.id) },
-                                warnColor = semantic.warn,
-                            )
-                        }
-                    }
-                }
-                // Кнопка «Применить» (web: indigo, disabled при пустом выборе).
-                Row(
+            } else {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp, bottom = 16.dp),
-                    horizontalArrangement = Arrangement.End,
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Button(
-                        onClick = {
-                            val ids = selection.current.toList()
-                            if (ids.isEmpty()) return@Button
-                            onApply(ids)
-                            selection.clear()
-                            open = false
-                        },
-                        enabled = selectedIds.isNotEmpty(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Indigo600),
-                    ) {
-                        Text(
-                            text = if (selectedIds.isEmpty()) "Применить" else "Применить (${selectedIds.size})",
-                            color = Color.White,
+                    skills.forEach { skill ->
+                        SkillPickerRow(
+                            skill = skill,
+                            applied = appliedSkills.contains(skill.id),
+                            selected = skill.id in selectedIds,
+                            onToggle = { selection.toggle(skill.id) },
+                            warnColor = semantic.warn,
                         )
                     }
+                }
+            }
+            // Кнопка «Применить» (web: indigo, disabled при пустом выборе).
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Button(
+                    onClick = {
+                        val ids = selection.current.toList()
+                        if (ids.isEmpty()) return@Button
+                        onApply(ids)
+                        selection.clear()
+                        onDismiss()
+                    },
+                    enabled = selectedIds.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Indigo600),
+                ) {
+                    Text(
+                        text = if (selectedIds.isEmpty()) "Применить" else "Применить (${selectedIds.size})",
+                        color = Color.White,
+                    )
                 }
             }
         }
