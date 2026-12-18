@@ -104,7 +104,7 @@ _Фиксы компиляции (OkHttp 5):_ Api.kt unclosed comment; RequestBo
 MediaTypes.java — Java-мост (broken-API артефакт okhttp 5.5.1). Итог верификации оркестратора:
 BUILD SUCCESSFUL, 49/49 тестов.
 
-### WP-1.3. Репозитории состояния — `pending`
+### WP-1.3. Репозитории состояния — `done (ожидает верификации оркестратором)`
 - Хранилища поверх WS+REST: AgentsRepo, SkillsRepo, ContextsRepo, PlansRepo, RunStateRepo
   (runnings/waitingAgents по аналогии с App.tsx).
 - Обработчик входящих WS-событий — таблица-редьюсер (зеркало useServerMessages.ts):
