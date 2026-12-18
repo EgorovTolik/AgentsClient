@@ -13,7 +13,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
@@ -100,6 +104,8 @@ private object ServerImageTransformer : ImageTransformer {
     @Composable
     override fun transform(link: String): ImageData {
         val context = LocalPlatformContext.current
+        val density = LocalDensity.current
+        val dp = density.density * density.fontScale
         val painter = rememberAsyncImagePainter(
             ImageRequest.Builder(context)
                 .data(link)
@@ -116,13 +122,26 @@ private object ServerImageTransformer : ImageTransformer {
                     modifier = imageClickModifier(link),
                     contentDescription = "Изображение",
                 )
+            // Ошибка загрузки — явный плейсхолдер с подписью, чтобы пустое место не
+            // принимали за «картинка ещё грузится» (фидбек владельца 19 дек).
+            is AsyncImagePainter.State.Error ->
+                ImageData(
+                    painter = ErrorPlaceholderPainter(
+                        background = scheme.surfaceVariant,
+                        border = scheme.outline,
+                        foreground = scheme.onSurfaceVariant,
+                        dp = dp,
+                    ),
+                    contentDescription = "Ошибка загрузки изображения",
+                )
+            // Промежуточная загрузка — прежняя нейтральная плашка-место.
             else ->
                 ImageData(
                     painter = PlaceholderPainter(
                         background = scheme.surfaceVariant,
                         border = scheme.outline,
                     ),
-                    contentDescription = "Изображение недоступно",
+                    contentDescription = "Загрузка изображения",
                 )
         }
     }
@@ -147,5 +166,82 @@ private class PlaceholderPainter(
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius),
             style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f),
         )
+    }
+}
+
+/**
+ * Плейсхолдер ошибки загрузки: рамка + glyph «битая картинка» (прямоугольник с трещиной
+ * и «солнцем») + подпись «Не удалось загрузить изображение». Явная семантика ошибки —
+ * фидбек владельца 19 дек (пустая пилюля читалась как «ещё грузится»). Все размеры
+ * масштабируются [dp] (density×fontScale), т.к. Painter живёт вне @Composable-контекста.
+ */
+private class ErrorPlaceholderPainter(
+    private val background: Color,
+    private val border: Color,
+    private val foreground: Color,
+    private val dp: Float,
+) : Painter() {
+    override val intrinsicSize: Size get() = Size(300f * dp, 84f * dp)
+
+    override fun DrawScope.onDraw() {
+        val corner = 12f * dp
+        drawRoundRect(color = background, cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner))
+        drawRoundRect(
+            color = border,
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f * dp),
+        )
+
+        // Подпись по центру; при переполнении — ужимаем кегль под ширину плашки.
+        val label = "Не удалось загрузить изображение"
+        val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 12.5f * dp
+            color = foreground.toArgb()
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        }
+        var textWidth = textPaint.measureText(label)
+        val maxTextWidth = size.width - 24f * dp
+        if (textWidth > maxTextWidth) {
+            textPaint.textSize *= maxTextWidth / textWidth
+            textWidth = textPaint.measureText(label)
+        }
+
+        // Блок «glyph + подпись» центрируется по вертикали.
+        val glyphW = 30f * dp
+        val glyphH = 24f * dp
+        val gap = 6f * dp
+        val textHeight = -textPaint.ascent() + textPaint.descent()
+        val blockTop = (size.height - glyphH - gap - textHeight) / 2f
+        val centerX = size.width / 2f
+        val glyphLeft = centerX - glyphW / 2f
+        val glyphTop = blockTop
+
+        // Glyph: рамка-«фотография», солнце-кружок и трещина зигзагом через центр.
+        val framePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 1.8f * dp
+            color = foreground.toArgb()
+        }
+        drawIntoCanvas { composeCanvas ->
+            val canvas = composeCanvas.nativeCanvas
+            canvas.drawRect(glyphLeft, glyphTop, glyphLeft + glyphW, glyphTop + glyphH, framePaint)
+            val sunX = glyphLeft + glyphW * 0.72f
+            val sunY = glyphTop + glyphH * 0.3f
+            canvas.drawCircle(sunX, sunY, 2.2f * dp, framePaint)
+            // Трещина: от верхнего левого угла вниз к центру и далее к нижнему правому.
+            val crack = android.graphics.Path().apply {
+                moveTo(glyphLeft, glyphTop)
+                lineTo(glyphLeft + glyphW * 0.45f, glyphTop + glyphH * 0.55f)
+                lineTo(glyphLeft + glyphW * 0.62f, glyphTop + glyphH * 0.45f)
+                lineTo(glyphLeft + glyphW, glyphTop + glyphH)
+            }
+            canvas.drawPath(crack, framePaint)
+        }
+
+        val baseline = glyphTop + glyphH + gap - textPaint.ascent()
+        drawIntoCanvas { composeCanvas ->
+            composeCanvas.nativeCanvas.drawText(label, centerX, baseline, textPaint)
+        }
     }
 }
