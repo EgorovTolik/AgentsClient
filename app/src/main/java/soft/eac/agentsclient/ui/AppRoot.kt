@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +39,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -172,6 +175,30 @@ fun AppRoot(
     // Тосты drawer'а (ссылка архива, заглушки экранов) — отдельный SnackbarHost уровня AppRoot.
     val sidebarSnackHost = remember { SnackbarHostState() }
 
+    // Видимость клавиатуры (ime-инсеты): при открытой клавиатуре NavigationBar скрываем
+    // из layout — он и так полностью перекрыт клавиатурой, а его зарезервированная
+    // полоса добавлялась бы к imePadding «поле высоко» + пустая лента между полем и
+    // клавиатурой (фидбек владельца 19 дек). Подписка через LocalView: Compose-инсеты
+    // не реактивны сами по себе.
+    var imeVisible by remember { mutableStateOf(false) }
+    // Слушатель вешаем на контент-рут активности (DecorView-потомок): именно туда
+    // диспатчатся WindowInsets; LocalView/ComposeView получает их только через внутренний
+    // watcher Compose, который публично не observ'ит.
+    val rootView = LocalView.current.rootView
+    DisposableEffect(rootView) {
+        val contentRoot: android.view.View =
+            rootView.findViewById(android.R.id.content) ?: rootView
+        val listener = android.view.View.OnApplyWindowInsetsListener { _, insets ->
+            val bottom = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+            val visible = bottom > 0
+            if (visible != imeVisible) imeVisible = visible
+            insets
+        }
+        contentRoot.setOnApplyWindowInsetsListener(listener)
+        contentRoot.requestApplyInsets()
+        onDispose { contentRoot.setOnApplyWindowInsetsListener(null) }
+    }
+
     // ---------- Error-overlay (WP-5.2; web hooks/useErrorOverlay.ts) ----------
     // Серверные {type:"error"} видны на всех экранах: стек карточек bottom-end с автоскрытием ~5с.
     // Дублирование с чатом снято: error-тост из ChatScreen убран — показывает только overlay.
@@ -215,7 +242,7 @@ fun AppRoot(
                 contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
                 snackbarHost = { SnackbarHost(sidebarSnackHost) },
                 bottomBar = {
-                    if (showBottomBar) {
+                    if (showBottomBar && !imeVisible) {
                         NavigationBar {
                             BOTTOM_TABS.forEach { tab ->
                                 NavigationBarItem(
@@ -235,10 +262,14 @@ fun AppRoot(
                         if (open) viewModel.refreshContextSizes()
                     }
                 }
+                // imePadding: при открытой клавиатуре область контента (NavHost) поднимается
+                // её верх — поле ввода чата садится прямо над клавиатурой без зазоров.
+                // Иначе вложенные Scaffolds вычитают инсеты дважды от разных баз (окно vs
+                // зона над NavigationBar) — «поле высоко» + пустая полоса (фидбек владельца).
                 NavHost(
                     navController = navController,
                     startDestination = Routes.CHAT,
-                    modifier = Modifier.padding(innerPadding),
+                    modifier = Modifier.padding(innerPadding).imePadding(),
                 ) {
                     composable(Routes.CHAT) {
                         ChatScreen(

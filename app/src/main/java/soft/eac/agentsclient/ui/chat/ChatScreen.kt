@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -321,14 +319,13 @@ fun ChatScreen(
         },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
-                // imePadding: поле ввода остаётся видимым над клавиатурой (список чата
-                // уезжает вверх); navigationBarsPadding — нижний системный отступ (edge-to-edge,
-                // внешний Scaffold insets больше не потребляет — см. AppRoot).
+                // Инсеты НЕ применяем здесь: область NavHost уже поднята imePadding'ом
+                // AppRoot, а NavigationBar сидит под низом экрана.
+                // Собственные ime/nav-паддинги вычитали бы inset дважды от разных баз
+                // («поле высоко» + пустая полоса — фидбек владельца 19 дек).
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .imePadding()
-                        .navigationBarsPadding()
                         .padding(8.dp),
                 ) {
                     InputArea(
