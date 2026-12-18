@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Вариант 8: «цепочка handoff» — три агента-узла на диагонали, соединённые линиями передачи
-  с шевроном направления (протокол multiagents: handoff a → b → c). Safe-zone ~66dp.
+  Вариант 9: монограмма «M» (Multiagents) — зигзаг как единая линия-граф: белые вершины
+  сверху, узел-«зубец» в центре буквы (Indigo200). Safe-zone ~66dp (контент 33..75 × 33..77).
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -9,34 +9,24 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Линии цепочки между узлами. -->
+    <!-- Буква «M» одной линией: низ-лево → верх-лево → зубец-центр → верх-право → низ-право. -->
     <path
         android:strokeColor="#FFFFFFFF"
-        android:strokeAlpha="0.95"
-        android:strokeWidth="3"
-        android:strokeLineCap="round"
-        android:pathData="M37,62 L48.5,55.5 M59.5,49 L67,44.7" />
-
-    <!-- Шеврон направления (между вторым и третьим узлом). -->
-    <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="3"
+        android:strokeWidth="7"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M55.5,44.5 L60.5,47.5 L57.5,52.5" />
+        android:pathData="M36,74 L36,38 L54,60 L72,38 L72,74" />
 
-    <!-- Узел 1 (старт цепочки), r=5.5, белый. -->
+    <!-- Узлы на верхних вершинах, r=5.5. -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M31.5,62 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+        android:pathData="M30.5,38 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M66.5,38 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
 
-    <!-- Узел 2 (звено), r=5.5, Indigo200-акцент. -->
+    <!-- Узел-зубец (центр буквы), r=6 — Indigo200-акцент. -->
     <path
         android:fillColor="#FFC7D2FE"
-        android:pathData="M48.5,52 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
-
-    <!-- Узел 3 (финал), r=5.5, белый. -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M67,41.5 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+        android:pathData="M48,60 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 Z" />
 </vector>
