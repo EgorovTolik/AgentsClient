@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Вариант 6: «гекс-улей» — шестиугольник из шести узлов-агентов (мульти-система как связный
-  улей) с центральным координатором и спицами. R=22 вокруг (54,54); safe-zone ~66dp.
+  Вариант 7: маскот — «агент внутри пузыря»: робот-голова с антенной и глазами внутри
+  белого речевого пузыря клиента. Safe-zone ~66dp (контент 28..80).
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -9,30 +9,32 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Спицы хаб → узлы (полупрозрачные). -->
+    <!-- Белый речевой пузырь + хвост. -->
     <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeAlpha="0.45"
-        android:strokeWidth="2.2"
-        android:strokeLineCap="round"
-        android:pathData="M54,54 L54,32 M54,54 L34.9,43 M54,54 L34.9,65 M54,54 L54,76 M54,54 L73.1,65 M54,54 L73.1,43" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M41,30 H67 A11,11 0 0 1 78,41 V57 A11,11 0 0 1 67,68 H50 L38,78 L41,67 A11,11 0 0 1 30,57 V41 A11,11 0 0 1 41,30 Z" />
 
-    <!-- Рёбра гексагона (вершины подряд). -->
+    <!-- Антенна агента. -->
     <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeAlpha="0.9"
+        android:strokeColor="#FF4F46E5"
         android:strokeWidth="2.6"
-        android:strokeLineJoin="round"
-        android:pathData="M54,32 L73.1,43 L73.1,65 L54,76 L34.9,65 L34.9,43 Z" />
+        android:strokeLineCap="round"
+        android:pathData="M54,40 L54,34.5" />
+    <path
+        android:fillColor="#FF4F46E5"
+        android:pathData="M51.8,32.5 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
 
-    <!-- Шесть узлов-агентов, r=4. -->
-    <path android:fillColor="#FFFFFFFF" android:pathData="M50,32 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M30.9,43 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M30.9,65 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M50,76 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M69.1,65 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M69.1,43 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+    <!-- Голова робота-агента: скруглённый квадрат 43..65 × 40..60, контур Indigo600. -->
+    <path
+        android:strokeColor="#FF4F46E5"
+        android:strokeWidth="3.4"
+        android:pathData="M49,40 H59 A6,6 0 0 1 65,46 V54 A6,6 0 0 1 59,60 H49 A6,6 0 0 1 43,54 V46 A6,6 0 0 1 49,40 Z" />
 
-    <!-- Центральный координатор r=6.5 (Indigo200 — акцент в центре улья). -->
-    <path android:fillColor="#FFC7D2FE" android:pathData="M47.5,54 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0 Z" />
+    <!-- Глаза. -->
+    <path
+        android:fillColor="#FF4F46E5"
+        android:pathData="M47.4,48.5 a2.7,2.7 0 1,0 5.4,0 a2.7,2.7 0 1,0 -5.4,0 Z" />
+    <path
+        android:fillColor="#FF4F46E5"
+        android:pathData="M55.2,48.5 a2.7,2.7 0 1,0 5.4,0 a2.7,2.7 0 1,0 -5.4,0 Z" />
 </vector>

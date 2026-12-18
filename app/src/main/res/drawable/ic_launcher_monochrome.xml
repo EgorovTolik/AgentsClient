@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Монохромный слой (Android 13+ themed icons), вариант 6: гекс-улей с узлами. -->
+<!-- Монохромный слой (Android 13+ themed icons), вариант 7: агент-маскот контуром. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -7,14 +7,20 @@
     android:viewportHeight="108">
     <path
         android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.5"
+        android:pathData="M49,40 H59 A6,6 0 0 1 65,46 V54 A6,6 0 0 1 59,60 H49 A6,6 0 0 1 43,54 V46 A6,6 0 0 1 49,40 Z" />
+    <path
+        android:strokeColor="#FFFFFFFF"
         android:strokeWidth="2.6"
-        android:strokeLineJoin="round"
-        android:pathData="M54,32 L73.1,43 L73.1,65 L54,76 L34.9,65 L34.9,43 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M50,32 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M30.9,43 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M30.9,65 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M50,76 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M69.1,65 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M69.1,43 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M47.5,54 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0 Z" />
+        android:strokeLineCap="round"
+        android:pathData="M54,40 L54,34.5" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M51.8,32.5 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M47.4,48.5 a2.7,2.7 0 1,0 5.4,0 a2.7,2.7 0 1,0 -5.4,0 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M55.2,48.5 a2.7,2.7 0 1,0 5.4,0 a2.7,2.7 0 1,0 -5.4,0 Z" />
 </vector>

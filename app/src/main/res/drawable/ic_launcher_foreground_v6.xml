@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Вариант 6: «гекс-улей» — шестиугольник из шести узлов-агентов (мульти-система как связный
+  улей) с центральным координатором и спицами. R=22 вокруг (54,54); safe-zone ~66dp.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Спицы хаб → узлы (полупрозрачные). -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.45"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,54 L54,32 M54,54 L34.9,43 M54,54 L34.9,65 M54,54 L54,76 M54,54 L73.1,65 M54,54 L73.1,43" />
+
+    <!-- Рёбра гексагона (вершины подряд). -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.9"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round"
+        android:pathData="M54,32 L73.1,43 L73.1,65 L54,76 L34.9,65 L34.9,43 Z" />
+
+    <!-- Шесть узлов-агентов, r=4. -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M50,32 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M30.9,43 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M30.9,65 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M50,76 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M69.1,65 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M69.1,43 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z" />
+
+    <!-- Центральный координатор r=6.5 (Indigo200 — акцент в центре улья). -->
+    <path android:fillColor="#FFC7D2FE" android:pathData="M47.5,54 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0 Z" />
+</vector>
