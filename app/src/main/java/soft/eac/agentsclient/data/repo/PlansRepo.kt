@@ -49,28 +49,41 @@ class PlansRepo(
      * существующее состояние сохраняем, а активный план переспрашиваем у сервера
      * (план мог поменяться между событиями). Новые контексты получают заглушки.
      *
-     * Ревью правок (F-3/F-4/F-6):
-     * - одно ручное чтение [_plans] + присваивание вместо [_plans.update]: в CAS-цикле
-     *   накопление toReload внутри лямбды дублировало бы refetch при гонке;
+     * Ревью правок (F-3/F-4/F-6/L-1):
+     * - merge выполняется внутри [_plans.update] — запись атомарна относительно
+     *   параллельного fetchActivePlan (Dispatchers.Default): свежий план, прилетевший
+     *   между «прочитали/присвоили», не перезапишется заглушкой (L-1);
+     * - в CAS-лямбду — только чистый расчёт next, без side-effect'ов (F-3); refetch
+     *   активного ctx собирается по предварительному чтению и выполняется ПОСЛЕ update
+     *   (даже теоретический stale-refetch безвреден: GET идемпотентен);
      * - [containsKey] различает «ключа нет» и «null = in-flight resetFirst»: null
      *   сохраняем и не дёргаем второй fetch (первый уже работает);
      * - refetch только активного контекста — остальные подтянутся WS-событиями плана.
      */
     fun initFromContexts(contexts: List<ContextMeta>, activeCtxId: String? = null) {
-        val current = _plans.value
-        val next = LinkedHashMap<String, Plan?>()
-        for (c in contexts) {
-            val pid = c.activePlanId ?: continue
-            if (!current.containsKey(c.id)) {
-                // Новый контекст — обычная заглушка.
-                next[c.id] = stubPlan(pid)
-                continue
+        // Refetch-цель определяется по предварительному состоянию; активный контекст
+        // должен быть в списке и иметь не-null состояние (in-flight null не дёргаем).
+        val pre = _plans.value
+        val needsRefetch = activeCtxId != null &&
+            pre[activeCtxId] != null &&
+            contexts.any { it.id == activeCtxId && it.activePlanId != null }
+        val toReload = if (needsRefetch) listOf(activeCtxId) else emptyList()
+
+        _plans.update { latest ->
+            val next = LinkedHashMap<String, Plan?>()
+            for (c in contexts) {
+                val pid = c.activePlanId ?: continue
+                if (!latest.containsKey(c.id)) {
+                    // Новый контекст — обычная заглушка.
+                    next[c.id] = stubPlan(pid)
+                } else {
+                    // Актуальное значение из latest (могло обновиться параллельным fetch'ем).
+                    next[c.id] = latest[c.id]
+                }
             }
-            // Состояние уже есть (загруженный план / заглушка / in-flight null) — сохраняем.
-            next[c.id] = current[c.id]
-            if (c.id == activeCtxId && current[c.id] != null) reload(c.id)
+            next
         }
-        _plans.value = next
+        toReload.forEach { reload(it) }
     }
 
     /** Заглушка + асинхронная загрузка активного плана контекста (context_loaded). */

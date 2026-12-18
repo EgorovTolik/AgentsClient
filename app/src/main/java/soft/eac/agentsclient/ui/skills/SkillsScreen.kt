@@ -297,10 +297,10 @@ fun SkillsScreen(
         deleting = false
     }
 
-    // БЕЗ внутреннего guard'а: единственная точка guard'а — call-site'ы (wide onNew /
-    // narrow onNew), иначе при dirty-форме диалог «Несохранённые изменения» всплывал
-    // дважды (ревью правок, F-1). В narrow-ветке mobileShowList=false должен исполняться
-    // СРАЗУ (до подтверждения), а не после отложенного createNew.
+    // БЕЗ внутреннего guard'а: единственная точка подтверждения — guard'ы на call-site'ах
+    // (wide onNew / narrow onNew), иначе при dirty-форме диалог «Несохранённые изменения»
+    // всплывал дважды (ревью правок, F-1). В narrow-ветке мобильный переход
+    // (createNew + mobileShowList=false) выполняется целиком ПОСЛЕ подтверждения в диалоге.
     fun createNew() {
         val fresh = SkillFormState.fresh()
         original = fresh

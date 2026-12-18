@@ -526,4 +526,8 @@ private fun android.view.View.previousApplyWindowInsetsListener(): android.view.
         val f = android.view.View::class.java.getDeclaredField("mOnApplyWindowInsetsListener")
         f.isAccessible = true
         f.get(this) as? android.view.View.OnApplyWindowInsetsListener
+    }.onFailure { t ->
+        // Hidden-API-блок/переименование поля ожидаемо возможен: деградация мягкая
+        // (previous=null → onDispose снимет нашего слушателя). Логируем для диагностики (F-13).
+        android.util.Log.d("AppRoot", "insets-listener restore unavailable: ${t.message}")
     }.getOrNull()
