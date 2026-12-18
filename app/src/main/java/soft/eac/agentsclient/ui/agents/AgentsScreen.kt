@@ -178,7 +178,9 @@ fun AgentsScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = {
-                        if (narrowDetail) mobileShowList = true else guard(onBack)
+                        // Узкий detail → к списку, но через dirty-guard: несохранённые правки
+                        // не теряются молча (ревью 19 дек, B-M1).
+                        if (narrowDetail) guard { mobileShowList = true } else guard(onBack)
                     }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
@@ -236,8 +238,9 @@ fun AgentsScreen(
                 )
 
                 else -> Column(Modifier.fillMaxSize()) {
-                    // Системный back при открытом detail возвращает к списку (perennial back-паттерн).
-                    BackHandler(enabled = !mobileShowList) { mobileShowList = true }
+                    // Системный back при открытом detail возвращает к списку (perennial back-паттерн);
+                    // тоже через dirty-guard (ревью 19 дек).
+                    BackHandler(enabled = !mobileShowList) { guard { mobileShowList = true } }
                     AgentDetailPane(
                         form = frm,
                         original = orig,

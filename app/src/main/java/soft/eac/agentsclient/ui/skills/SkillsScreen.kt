@@ -347,7 +347,9 @@ fun SkillsScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = {
-                        if (narrowDetail) mobileShowList = true else guard(onBack)
+                        // Узкий detail → к списку через dirty-guard (ревью 19 дек, B-M1):
+                        // несохранённые правки формы не теряются молча.
+                        if (narrowDetail) guard { mobileShowList = true } else guard(onBack)
                     }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
@@ -372,7 +374,7 @@ fun SkillsScreen(
                         onSelect = { id ->
                         if (id != selectedId || isNew) guard { selectSkill(id) }
                     },
-                        onNew = { createNew() },
+                        onNew = { guard { createNew() } },
                         modifier = Modifier.width(280.dp),
                     )
                     VerticalDividerThin()
@@ -410,8 +412,9 @@ fun SkillsScreen(
                 )
 
                 else -> Column(Modifier.fillMaxSize()) {
-                    // Системный back при открытом detail возвращает к списку (perennial back-паттерн).
-                    BackHandler(enabled = !mobileShowList) { mobileShowList = true }
+                    // Системный back при открытом detail возвращает к списку (perennial back-паттерн);
+                    // тоже через dirty-guard (ревью 19 дек).
+                    BackHandler(enabled = !mobileShowList) { guard { mobileShowList = true } }
                     SkillsDetailPane(
                         form = frm,
                         original = orig,
