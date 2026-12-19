@@ -114,16 +114,17 @@ fun ServerFileViewer(
     val fileType = remember(url) { classifyServerFile(url) }
     // md-превью (фича владельца 19 дек): переключатель сырой текст ↔ форматированный вид.
     val isMarkdown = remember(filename) { isMarkdownFilename(filename) }
-    // Состояние рендера — по ключу url: при смене файла переключатель сбрасывается
-    // в текстовый режим.
-    var rendered by remember(url) { mutableStateOf(false) }
+    // Состояние рендера — по ключу url: md-файлы открываются сразу в форматированном
+    // режиме (фича владельца 19 дек: переключатель активен, кнопка показывает «Текст»),
+    // не-md файлы остаются в текстовом режиме.
+    var rendered by remember(url) { mutableStateOf(isMarkdownFilename(filename)) }
     var reloadTick by remember(url) { mutableStateOf(0) }
     var state by remember(url) { mutableStateOf<ViewerState>(ViewerState.Loading) }
 
     LaunchedEffect(url, reloadTick) {
-        // G-M1: новый цикл загрузки → дефолтный текстовый режим (переключатель сброшен,
-        // даже если предыдущая загрузка была в рендере).
-        rendered = false
+        // G-M1: новый цикл загрузки → режим по типу файла (не наследуется от предыдущей
+        // загрузки): md — сразу форматированный, не-md — текстовый.
+        rendered = isMarkdown
         // OTHER качает и открывает OtherFileContent сам (стриминг на диск, свои состояния).
         if (fileType == ServerFileType.OTHER) return@LaunchedEffect
         state = ViewerState.Loading
