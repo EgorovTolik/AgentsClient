@@ -121,6 +121,9 @@ fun ServerFileViewer(
     var state by remember(url) { mutableStateOf<ViewerState>(ViewerState.Loading) }
 
     LaunchedEffect(url, reloadTick) {
+        // G-M1: новый цикл загрузки → дефолтный текстовый режим (переключатель сброшен,
+        // даже если предыдущая загрузка была в рендере).
+        rendered = false
         // OTHER качает и открывает OtherFileContent сам (стриминг на диск, свои состояния).
         if (fileType == ServerFileType.OTHER) return@LaunchedEffect
         state = ViewerState.Loading
@@ -221,7 +224,7 @@ fun ServerFileViewer(
  * прокручиваемый контейнер. Два режима (фича владельца 19 дек): текстовый — SelectionContainer,
  * кодовые расширения — FontFamily.Monospace; рендер — [MarkdownText] без SelectionContainer
  * (копипаст markdown не первичен). Обрезка длинных файлов по [MAX_TEXT_CHARS] применяется
- * к строке ДО рендера; поясняющая подпись «обрезано» — только в текстовом режиме.
+ * к строке ДО рендера; поясняющая подпись «обрезано» видна в обоих режимах (N-1).
  */
 @Composable
 private fun TextContent(url: String, file: ServerFileDownload, rendered: Boolean) {
@@ -240,7 +243,7 @@ private fun TextContent(url: String, file: ServerFileDownload, rendered: Boolean
     val fontFamily = remember(url) { if (isMonospaceServerFile(url)) FontFamily.Monospace else FontFamily.Default }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        if (truncated && !rendered) {
+        if (truncated) {
             Text(
                 text = "Файл длинный — показаны первые $MAX_TEXT_CHARS символов",
                 style = MaterialTheme.typography.labelSmall,
