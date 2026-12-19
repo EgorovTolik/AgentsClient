@@ -1,7 +1,10 @@
 package soft.eac.agentsclient.ui.files
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +48,7 @@ import soft.eac.agentsclient.data.net.ServerFileDownload
 import soft.eac.agentsclient.data.net.decodeServerFileText
 import soft.eac.agentsclient.data.net.describeError
 import soft.eac.agentsclient.data.net.filenameFromServerFileUrl
+import soft.eac.agentsclient.data.net.isApkUrl
 import soft.eac.agentsclient.data.net.mimeTypeForFilename
 import soft.eac.agentsclient.data.net.serverFileCacheFilename
 import soft.eac.agentsclient.ui.chat.rows.ServerFileType
@@ -222,6 +226,12 @@ private sealed interface OpenResult {
 
     /** Обработчика для MIME нет — сообщаем прямо в теле оверлея. */
     data class NoHandler(val message: String) : OpenResult
+
+    /**
+     * Apk-ветка: тумблер «Установка неизвестных приложений» не разрешён — установщик
+     * отклонил бы ACTION_VIEW ещё до запуска (E PackageUtil на эмуляторе, 19 дек).
+     */
+    data object NeedsInstallPermission : OpenResult
 }
 
 /**
@@ -229,14 +239,30 @@ private sealed interface OpenResult {
  * Один вызов на файл (ключ — identity байтов через filename+size), результат —
  * [OpenResult]: при отсутствии обработчика показываем сообщение в CONTENT-зоне
  * (snackbar-хоста у оверлея нет — по минимально допустимому варианту ТЗ).
+ *
+ * Проверка `canRequestPackageInstalls` нужна только apk-ветке: apk открывается
+ * системным установщиком, который на API 26+ блокирует ACTION_VIEW без объявленной
+ * отправителем пермиссии REQUEST_INSTALL_PACKAGES и выданного тумблера
+ * «неизвестные приложения»; прочим OTHER-типам (архивы, документы…) она не нужна.
+ * Play-нюанс: публикация приложения с DECLARED этой пермиссии на Google Play требует
+ * явного disclosure сценария использования — владелец sideloading'ит APK сам, поэтому
+ * дичится только runtime-тумблер, без store-обязательств.
  */
 @Composable
 private fun OtherFileContent(url: String, download: ServerFileDownload) {
     val context = LocalContext.current
+    val isApk = remember(url) { isApkUrl(url) }
     var openTick by remember { mutableStateOf(0) }
     var result by remember { mutableStateOf<OpenResult?>(null) }
     // Повторная попытка «открыть» — по тапу; старт автоматически после загрузки.
     LaunchedEffect(url, download.filename, download.bytes.size, openTick) {
+        if (isApk && !context.packageManager.canRequestPackageInstalls()) {
+            // Установка неизвестных приложений запрещена — intent не запускаем,
+            // показываем приглашение открыть настройки; «Повторить» проверит заново
+            // (тумблер мог быть выдан на экране настроек).
+            result = OpenResult.NeedsInstallPermission
+            return@LaunchedEffect
+        }
         result = withContext(Dispatchers.IO) {
             runCatching { openInSystemViewer(context, url, download) }
                 .fold(
@@ -282,7 +308,39 @@ private fun OtherFileContent(url: String, download: ServerFileDownload) {
                     Text("Повторить")
                 }
             }
+
+            OpenResult.NeedsInstallPermission -> {
+                Text(
+                    text = "Чтобы установить этот APK, разрешите AgentsClient " +
+                        "установку неизвестных приложений",
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                )
+                TextButton(onClick = { openUnknownSourcesSettings(context) }) {
+                    Text("Открыть настройки")
+                }
+                // Вернулись с выданным тумблером — «Повторить» перезапустит проверку
+                // и, если разрешение есть, запуск установки.
+                TextButton(onClick = { openTick++ }) {
+                    Text("Повторить")
+                }
+            }
         }
+    }
+}
+
+/**
+ * Экран системных настроек «Установка неизвестных приложений» для этого приложения.
+ * На части прошивок ACTION_MANAGE_UNKNOWN_APP_SOURCES с `package:…` data кидает
+ * исключение — запасной вариант без data (общий список настроек).
+ */
+private fun openUnknownSourcesSettings(context: Context) {
+    val withPackage = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+        .setData(Uri.parse("package:${context.packageName}"))
+    try {
+        context.startActivity(withPackage)
+    } catch (_: Exception) {
+        context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))
     }
 }
 

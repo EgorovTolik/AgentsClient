@@ -71,6 +71,19 @@ fun filenameFromServerFileUrl(url: String): String {
 }
 
 /**
+ * Ссылка указывает на apk-файл: расширение `apk` в любом регистре у basename параметра
+ * `path`. Триггер ветки установки OTHER-просмотрщика
+ * ([soft.eac.agentsclient.ui.files.OtherFileContent]): без неё установщик отклоняет
+ * ACTION_VIEW apk. Чистая JVM-функция — покрыта unit-тестами.
+ */
+internal fun isApkUrl(url: String): Boolean {
+    val path = serverFileQueryPath(url) ?: return false
+    val name = path.substringAfterLast('/')
+    val ext = name.substringAfterLast('.', "")
+    return ext.equals("apk", ignoreCase = true)
+}
+
+/**
  * Короткий детерминированный хэш URL: первые 6 hex-символов SHA-256 от UTF-8 байтов ссылки.
  * Суффикс кэш-имени OTHER-просмотра ([serverFileCacheFilename]): одно и то же имя файла из
  * разных чатов (a/b.txt vs c/b.txt) больше не перезаписывает кэш чужого просмотра, а один

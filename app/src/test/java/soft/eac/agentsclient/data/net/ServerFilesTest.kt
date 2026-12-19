@@ -1,6 +1,7 @@
 package soft.eac.agentsclient.data.net
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -98,5 +99,28 @@ class ServerFilesTest {
     fun `decode — ASCII и пустой вход`() {
         assertEquals("", decodeServerFileText(ByteArray(0)))
         assertEquals("plain ascii", decodeServerFileText("plain ascii".toByteArray()))
+    }
+
+    // ---------- isApkUrl: триггер ветки установки в OTHER-просмотрщике ----------
+
+    @Test
+    fun `isApkUrl — apk-расширение в basename path-query, в любом регистре`() {
+        assertTrue(isApkUrl("http://h/api/files?ctx=c1&path=app/release.apk"))
+        assertTrue(isApkUrl("http://h/api/files?path=APP.APK"))
+        // Percent-encoded путь тоже определяется (basename берётся из декодированного path).
+        assertTrue(isApkUrl("http://h/api/files?ctx=c1&path=app%2Frelease.apk"))
+    }
+
+    @Test
+    fun `isApkUrl — прочие расширения и мусор дают false`() {
+        assertFalse(isApkUrl("http://h/api/files?path=image.png"))
+        assertFalse(isApkUrl("http://h/api/files?path=notes.txt"))
+        assertFalse(isApkUrl("http://h/api/files?path=noext"))
+        assertFalse(isApkUrl("http://h/api/files?path=.bashrc"))
+        // Без path-query — точно не apk.
+        assertFalse(isApkUrl("http://h/api/files?ctx=c1"))
+        // «apk» как часть имени, но не расширение.
+        assertFalse(isApkUrl("http://h/api/files?path=my.apkx"))
+        assertFalse(isApkUrl("http://h/api/files?path=apk-notes"))
     }
 }

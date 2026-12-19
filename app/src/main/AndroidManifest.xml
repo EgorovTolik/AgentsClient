@@ -11,6 +11,10 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <!-- APK-установка: источник ACTION_VIEW apk-ссылок из ServerFileViewer; на API 26+
+         системный установщик требует, чтобы отправитель объявлял эту пермиссию. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application
         android:name=".AgentsClientApp"
         android:allowBackup="true"
