@@ -28,8 +28,12 @@ class ServerFileDownload(
     override fun hashCode(): Int = 31 * filename.hashCode() + bytes.contentHashCode()
 }
 
-/** Файл превышает hard-cap загрузки ([SERVER_FILE_MAX_DOWNLOAD_BYTES]): бросает [RestClient.downloadFile]. */
-class FileTooLargeException(maxBytes: Long) : Exception("Файл слишком большой для предпросмотра (>$maxBytes байт)")
+/**
+ * Файл превышает hard-cap загрузки (бросает [RestClient.downloadFile] / [RestClient.downloadToFile]).
+ * Сообщение обобщено (R13, nit): кап живёт и у TEXT-превью (свой лимит), и у OTHER-стриминга —
+ * «для предпросмотра» уже не описывает оба пути.
+ */
+class FileTooLargeException(maxBytes: Long) : Exception("Файл слишком большой (>$maxBytes байт)")
 
 /**
  * Hard-cap чтения файла в память ([RestClient.downloadFile]). Поднят с 32 МБ до 256 МБ
@@ -38,6 +42,15 @@ class FileTooLargeException(maxBytes: Long) : Exception("Файл слишком
  * устройствах крупный файл может стоить OOM; осознанный trade-off (фича sideloading).
  */
 const val SERVER_FILE_MAX_DOWNLOAD_BYTES: Long = 256L * 1024 * 1024
+
+/**
+ * Отдельный cap закачки байтов для TEXT-превью ([RestClient.downloadFile] с параметром
+ * [maxBytes], R13 L-1/G-T1): .log на 100–250 МБ не должен целиком ложиться в кучу —
+ * при показе всё равно обрезается ~[MAX_TEXT_CHARS] символов (~1 МБ), 16 МБ за глаза.
+ * Превышение → [FileTooLargeException] → Error-состояние viewer'а. OTHER-путь
+ * ([SERVER_FILE_MAX_DOWNLOAD_BYTES] через стриминг на диск) этим лимитом НЕ ограничен.
+ */
+const val TEXT_PREVIEW_MAX_DOWNLOAD_BYTES: Long = 16L * 1024 * 1024
 
 /**
  * Значение query-параметра `path` из ссылки /api/files?…&path=… (percent-decoded) или null,

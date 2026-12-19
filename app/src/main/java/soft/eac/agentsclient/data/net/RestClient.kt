@@ -132,14 +132,25 @@ class RestClient(
      * Семантика как у [execute]: X-Token из tokenProvider, при 401 — вызов
      * [onUnauthorized] и повтор РОВНО ОДИН раз; !ok → ApiError. Read-таймаут поднят
      * до 60s (клиент-[ok] деривируется через newBuilder — пулы/диспетчер общие).
-     * Чтение потоковое с hard-cap [downloadLimitBytes] (превышение → [FileTooLargeException]).
+     * Чтение потоковое с hard-cap — эффективный лимит это min([downloadLimitBytes],
+     * [maxBytes]) (превышение → [FileTooLargeException]); cap проверяется ДО записи
+     * очередного чанка, чтобы буфер не превышал лимит ни на буфер (R13, nit).
+     *
+     * [maxBytes] (R13 L-1/G-T1): отдельный cap для TEXT-превью — ChatScreen передаёт
+     * [TEXT_PREVIEW_MAX_DOWNLOAD_BYTES] (16 МБ), чтобы крупный .log не падал в кучу;
+     * по умолчанию — общий [SERVER_FILE_MAX_DOWNLOAD_BYTES] (256 МБ, OTHER/gallery).
      *
      * Origin-guard X-Token (N8-F1, паритет с Coil-интерцептором AgentsClientApp): если
      * [AuthTokenHolder.serverOrigin] сконфигурирован, [downloadFile] качает только с этого
      * origin'а — чужой хост получает ApiError ещё до запроса, токен не утекает.
      */
-    suspend fun downloadFile(absoluteUrl: String): ServerFileDownload = withContext(Dispatchers.IO) {
+    suspend fun downloadFile(
+        absoluteUrl: String,
+        /** Cap именно этого вызова (TEXT-превью передаёт свой лимит); общий конструкторный [downloadLimitBytes] — тоже потолок. */
+        maxBytes: Long = SERVER_FILE_MAX_DOWNLOAD_BYTES,
+    ): ServerFileDownload = withContext(Dispatchers.IO) {
         checkFileOriginForToken(absoluteUrl)
+        val limit = minOf(downloadLimitBytes, maxBytes)
 
         val fileClient = ok.newBuilder()
             .readTimeout(FILE_DOWNLOAD_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -163,8 +174,9 @@ class RestClient(
             while (true) {
                 val n = input.read(chunk)
                 if (n < 0) break
+                // Кап проверяем ДО записи (R13, nit): буфер не превышает лимит даже на чанк.
+                if (out.size() + n > limit) throw FileTooLargeException(limit)
                 out.write(chunk, 0, n)
-                if (out.size() > downloadLimitBytes) throw FileTooLargeException(downloadLimitBytes)
             }
             ServerFileDownload(filenameFromServerFileUrl(absoluteUrl), out.toByteArray())
         }
@@ -212,9 +224,10 @@ class RestClient(
                     while (true) {
                         val n = input.read(chunk)
                         if (n < 0) break
+                        // Кап проверяем ДО записи (R13, nit): на диск не ложится хвост сверх лимита.
+                        if (total + n > downloadLimitBytes) throw FileTooLargeException(downloadLimitBytes)
                         out.write(chunk, 0, n)
                         total += n
-                        if (total > downloadLimitBytes) throw FileTooLargeException(downloadLimitBytes)
                     }
                 }
                 total

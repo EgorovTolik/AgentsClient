@@ -165,8 +165,35 @@ class ServerFileDownloadTest {
                 .downloadFile("${server.url("/")}/api/files?ctx=c1&path=big.bin")
             fail("ожидался FileTooLargeException")
         } catch (e: FileTooLargeException) {
-            assertTrue(e.message!!.contains("Файл слишком большой для предпросмотра"))
+            assertTrue(e.message!!.contains("Файл слишком большой"))
         }
+    }
+
+    @Test
+    fun `maxBytes-параметр — малый лимит TEXT-превью бросает FileTooLargeException`() = runBlocking {
+        // R13 L-1/G-T1: отдельный cap TEXT-превью — конструкторный лимит не трогаем,
+        // вызывающий передаёт maxBytes; тело 32 байта при лимите 16 байт превышает его.
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(ByteArray(32) { 9 })))
+        try {
+            client(null)
+                .downloadFile(
+                    "${server.url("/")}/api/files?ctx=c1&path=app.log",
+                    maxBytes = 16,
+                )
+            fail("ожидался FileTooLargeException")
+        } catch (e: FileTooLargeException) {
+            assertTrue(e.message!!.contains("Файл слишком большой"))
+            assertTrue(e.message!!.contains(">16 байт"))
+        }
+    }
+
+    @Test
+    fun `maxBytes-параметр — ровно лимит — успех`() = runBlocking {
+        val bytes = ByteArray(16) { 5 }
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(bytes)))
+        val result = client(null)
+            .downloadFile("${server.url("/")}/api/files?ctx=c1&path=edge.log", maxBytes = 16)
+        assertArrayEquals(bytes, result.bytes)
     }
 
     @Test
@@ -230,7 +257,8 @@ class ServerFileDownloadTest {
     @Test
     fun `downloadToFile — превышение капа - FileTooLargeException и частичный файл удалён`() = runBlocking {
         // Лимит 16 байт; тело 100 КБ — потоковая копия должна оборваться на cap
-        // и убрать частичный файл с диска (иначе «Повторить» открыл бы недокачанный хвост).
+        // (проверка ДО записи: даже пустой целевой файл удаляется в catch) и убрать
+        // частичный файл с диска, иначе «Повторить» открыл бы недокачанный хвост.
         server.enqueue(MockResponse().setBody(okio.Buffer().write(ByteArray(100_000) { 7 })))
         val target = File(tmp.root, "out/big.bin")
 

@@ -316,6 +316,12 @@ private fun OtherFileContent(url: String, downloadToDisk: suspend (String, File)
         if (openTick == 0) return@LaunchedEffect
         val s = state
         if (s !is OtherState.Failed || !s.fileOnDisk) return@LaunchedEffect
+        // R13 (nit): кэш-файл мог быть вытеснен посреди просмотра — FileProvider позвал бы
+        // несуществующий файл и завис; при отсутствии файла — полная перезакачка.
+        if (!target.exists()) {
+            reloadTick++
+            return@LaunchedEffect
+        }
         state = runCatching { openInSystemViewer(context, target) }.fold(
             onSuccess = { OtherState.Opened },
             onFailure = { t ->

@@ -108,6 +108,7 @@ import soft.eac.agentsclient.data.model.Plan
 import soft.eac.agentsclient.data.net.AuthTokenHolder
 import soft.eac.agentsclient.data.net.FileTooLargeException
 import soft.eac.agentsclient.data.net.RestClient
+import soft.eac.agentsclient.data.net.TEXT_PREVIEW_MAX_DOWNLOAD_BYTES
 import soft.eac.agentsclient.data.net.describeError
 import soft.eac.agentsclient.data.net.galleryImageTarget
 import soft.eac.agentsclient.data.repo.DECISION_TEXTS
@@ -658,7 +659,9 @@ fun ChatScreen(
         ServerFileViewer(
             url = url,
             onClose = { serverFileUrl = null },
-            download = { filesRest.downloadFile(it) },
+            // TEXT-превью — свой cap (R13 L-1): крупный .log не ложится в кучу целиком,
+            // превью всё равно обрезается ~1 МБ символов. OTHER идёт ниже через downloadToFile.
+            download = { filesRest.downloadFile(it, maxBytes = TEXT_PREVIEW_MAX_DOWNLOAD_BYTES) },
             // OTHER (apk/архивы — крупные) стримится на диск viewer'а: байты не копятся
             // в куче, OOM на большом APK исключён (задача 19 дек).
             downloadToDisk = { link, target -> filesRest.downloadToFile(link, target) },
