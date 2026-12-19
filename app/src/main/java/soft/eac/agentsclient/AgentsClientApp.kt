@@ -20,7 +20,9 @@ class AgentsClientApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // L-2: каталог кэша file-viewer больше не растёт вечно — чистим файлы старше 7 дней.
-        evictOldFileViewerCache()
+        // N-4 (ревью R8): best-effort-чистка уходит в фон, чтобы onCreate (main thread)
+        // не блокировался на обходе каталога.
+        Thread { evictOldFileViewerCache() }.start()
         // Coil-синглтон с OkHttp-интерцептором X-Token: картинки `/api/files?…` в markdown
         // идут через REST под auth (mobile-api-guide §3), без заголовка сервер отвечает 401
         // и на месте изображения оставалась пустота. Токен/origin сервера обновляет

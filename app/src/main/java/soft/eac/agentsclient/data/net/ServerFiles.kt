@@ -95,16 +95,18 @@ fun serverFileCacheFilename(url: String): String {
 
 /**
  * Декодирование байтов текста сервера для превью (L-1): строго UTF-8 (REPORT-политика —
- * любой malformed/bom-мусор бросает исключение), при неудаче — тихий fallback windows-1251
- * (типичный кейс: русскоязычные txt из редакторов Windows; Android его знает). Чистая
- * JVM-функция — покрыта unit-тестами.
+ * любой malformed-вход бросает исключение), при неудаче — тихий fallback windows-1251
+ * (типичный кейс: русскоязычные txt из редакторов Windows; Android его знает).
+ * Ведущий BOM (U+FEFF) из успешного UTF-8-результата убирается. Чистая JVM-функция —
+ * покрыта unit-тестами.
  */
 fun decodeServerFileText(bytes: ByteArray): String {
     val decoder = Charsets.UTF_8.newDecoder()
         .onMalformedInput(CodingErrorAction.REPORT)
         .onUnmappableCharacter(CodingErrorAction.REPORT)
     return try {
-        decoder.decode(ByteBuffer.wrap(bytes)).toString()
+        // Ведущий BOM (EF BB BF) декодируется штатно в U+FEFF — удаляем его из начала строки.
+        decoder.decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
     } catch (_: CharacterCodingException) {
         String(bytes, Charset.forName("windows-1251"))
     }

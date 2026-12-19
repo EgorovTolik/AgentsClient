@@ -79,12 +79,19 @@ class ServerFilesTest {
     }
 
     @Test
-    fun `decode — битый UTF-8 с高位 байтами не бросает, падает в cp1251`() {
+    fun `decode — битый UTF-8 с высокими байтами не бросает, падает в cp1251`() {
         // 0xC3 0x28 — обрезанная последовательность, 0xFF в UTF-8 недопустим вовсе.
         val broken = byteArrayOf('A'.code.toByte(), 0xC3.toByte(), 0x28, 0xFF.toByte())
         val decoded = decodeServerFileText(broken)
         // cp1251 отображает каждый байт в символ — строка той же длины, без исключения.
         assertEquals(broken.size, decoded.length)
+    }
+
+    @Test
+    fun `decode — ведущий BOM убирается из результата`() {
+        // EF BB BF = UTF-8 BOM: декодируется штатно как U+FEFF, но Leading BOM удаляется.
+        val bomA = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte(), 'A'.code.toByte())
+        assertEquals("A", decodeServerFileText(bomA))
     }
 
     @Test
