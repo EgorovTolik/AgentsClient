@@ -127,6 +127,7 @@ internal val SERVER_IMAGE_EXTENSIONS = setOf(
  * Цель сохранения картинки в галерею: имя файла + image-MIME по расширению.
  * Картиночное расширение (в любом регистре) — имя сохраняется как есть; расширение
  * отсутствует/не картинкой (включая dotfile без расширения) → добавляется `.png`.
+ * Хвостовые точки в имени отбрасываются, чтобы «file.» не давало «file..png» (N-1).
  * Чистая JVM-функция (без MimeTypeMap — таблица известна заранее) — покрыта тестами.
  */
 fun galleryImageTarget(filename: String): GalleryImageTarget {
@@ -139,7 +140,9 @@ fun galleryImageTarget(filename: String): GalleryImageTarget {
     return if (ext in SERVER_IMAGE_EXTENSIONS) {
         GalleryImageTarget(filename, imageMimeTypeForExtension(ext))
     } else {
-        GalleryImageTarget("$filename.png", "image/png")
+        // Хвостовые точки отбрасываем: «file.» → «file.png», а не «file..png».
+        val base = filename.trimEnd('.')
+        GalleryImageTarget("$base.png", "image/png")
     }
 }
 

@@ -53,6 +53,11 @@ class GalleryImageTargetTest {
         )
         // Пустое имя (защита от мусора filenameFromServerFileUrl) → ".png".
         assertEquals(GalleryImageTarget(".png", "image/png"), galleryImageTarget(""))
+        // Хвостовая точка не даёт двойную точку: «file.» → «file.png» (N-1).
+        assertEquals(
+            GalleryImageTarget("file.png", "image/png"),
+            galleryImageTarget("file."),
+        )
     }
 
     @Test

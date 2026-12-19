@@ -55,11 +55,15 @@ object GallerySaver {
         val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
 
         // MediaStore нормализует RELATIVE_PATH с хвостовым слэшем — принимаем оба варианта.
+        // OWNER_PACKAGE=self: запись чужого приложения в том же пути не считаем «своей» —
+        // иначе openOutputStream чужой строки формально может упасть (G-F1).
         val existingId = resolver.query(
             collection,
             arrayOf(MediaStore.Images.Media._ID),
-            "${MediaStore.Images.Media.RELATIVE_PATH} IN (?, ?) AND ${MediaStore.Images.Media.DISPLAY_NAME}=?",
-            arrayOf(RELATIVE_DIR, "$RELATIVE_DIR/", filename),
+            "${MediaStore.Images.Media.RELATIVE_PATH} IN (?, ?)"
+                + " AND ${MediaStore.Images.Media.DISPLAY_NAME}=?"
+                + " AND ${MediaStore.Images.Media.OWNER_PACKAGE_NAME}=?",
+            arrayOf(RELATIVE_DIR, "$RELATIVE_DIR/", filename, context.packageName),
             null,
         )?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getLong(0) else null

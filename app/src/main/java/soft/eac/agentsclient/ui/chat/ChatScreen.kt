@@ -1,5 +1,11 @@
 package soft.eac.agentsclient.ui.chat
 
+import android.Manifest
+import android.content.ClipData
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -86,17 +92,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import android.Manifest
-import android.content.ClipData
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
@@ -236,11 +236,13 @@ fun ChatScreen(
     val galleryPermissionLauncher = rememberLauncherForActivityResult(RequestPermission()) { granted ->
         val retryUrl = galleryRetryUrl
         galleryRetryUrl = null
-        if (granted && retryUrl != null) {
-            runGallerySave(retryUrl)
-        } else {
+        if (!granted) {
+            // Пермиссия отклонена — сообщение в оверлей viewer'а (retryUrl уже сброшен).
             gallerySaveUi = GallerySaveUi.Error("Нет разрешения на запись в галерею")
+        } else if (retryUrl != null) {
+            runGallerySave(retryUrl)
         }
+        // granted && retryUrl == null — повторять нечего, просто сброс состояния.
     }
 
     /** Открыть lightbox с сбросом состояния прошлого сохранения (подпись не «залипает»). */
