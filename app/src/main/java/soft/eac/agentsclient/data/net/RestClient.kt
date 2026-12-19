@@ -130,8 +130,14 @@ class RestClient(
      * [onUnauthorized] и повтор РОВНО ОДИН раз; !ok → ApiError. Read-таймаут поднят
      * до 60s (клиент-[ok] деривируется через newBuilder — пулы/диспетчер общие).
      * Чтение потоковое с hard-cap [downloadLimitBytes] (превышение → [FileTooLargeException]).
+     *
+     * Origin-guard X-Token (N8-F1, паритет с Coil-интерцептором AgentsClientApp): если
+     * [AuthTokenHolder.serverOrigin] сконфигурирован, [downloadFile] качает только с этого
+     * origin'а — чужой хост получает ApiError ещё до запроса, токен не утекает.
      */
     suspend fun downloadFile(absoluteUrl: String): ServerFileDownload = withContext(Dispatchers.IO) {
+        checkFileOriginForToken(absoluteUrl)
+
         val fileClient = ok.newBuilder()
             .readTimeout(FILE_DOWNLOAD_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
@@ -158,6 +164,23 @@ class RestClient(
                 if (out.size() > downloadLimitBytes) throw FileTooLargeException(downloadLimitBytes)
             }
             ServerFileDownload(filenameFromServerFileUrl(absoluteUrl), out.toByteArray())
+        }
+    }
+
+    /**
+     * Origin-guard X-Token внутри [downloadFile] (N8-F1): гейт `isServerFileUrl` жил только
+     * у вызывающего — будущий вызывающий без гейта утечёт токен на чужой хост.
+     * - `serverOrigin == null` → пропускаем (нет конфигурации; unit-тесты с MockWebServer);
+     * - иначе URL обязан совпадать по scheme+host+port с настроенным сервером, иначе
+     *   [ApiError] (status 0 — запрос не отправлялся).
+     */
+    private fun checkFileOriginForToken(absoluteUrl: String) {
+        AuthTokenHolder.serverOrigin ?: return
+        val url = with(okhttp3.HttpUrl.Companion) { absoluteUrl.toHttpUrlOrNull() }
+            // Неразбористый URL — origin совпасть не может.
+            ?: throw ApiError(0, absoluteUrl, "Файл с чужого хоста")
+        if (!AuthTokenHolder.isServerUrl(url)) {
+            throw ApiError(0, absoluteUrl, "Файл с чужого хоста")
         }
     }
 

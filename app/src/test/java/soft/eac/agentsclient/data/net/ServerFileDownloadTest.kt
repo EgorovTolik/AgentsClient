@@ -1,6 +1,7 @@
 package soft.eac.agentsclient.data.net
 
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -15,7 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Тесты скачивания файлов сервера по ссылкам чата (фича владельца 19 дек):
  * filenameFromServerFileUrl / percentDecode (чистая логика) + RestClient.downloadFile
- * на MockWebServer (X-Token, 401-retry, !ok → ApiError, hard-cap лимита).
+ * на MockWebServer (X-Token, 401-retry, !ok → ApiError, hard-cap лимита,
+ * origin-guard X-Token — N8-F1).
  */
 class ServerFileDownloadTest {
 
@@ -30,6 +32,9 @@ class ServerFileDownloadTest {
     @After
     fun tearDown() {
         server.shutdown()
+        // Origin-guard читает статический AuthTokenHolder — всегда оставляем «нет конфигурации».
+        AuthTokenHolder.serverOrigin = null
+        AuthTokenHolder.token = ""
     }
 
     // ---------- filenameFromServerFileUrl ----------
@@ -155,6 +160,34 @@ class ServerFileDownloadTest {
         } catch (e: FileTooLargeException) {
             assertTrue(e.message!!.contains("Файл слишком большой для предпросмотра"))
         }
+    }
+
+    @Test
+    fun `origin-guard — serverOrigin сконфигурирован и URL чужой → ApiError без запроса`() = runBlocking {
+        with(HttpUrl.Companion) { AuthTokenHolder.serverOrigin = "http://elsewhere.example".toHttpUrl() }
+        server.enqueue(MockResponse().setBody(okio.Buffer().write("data".toByteArray())))
+
+        try {
+            client("secret-token").downloadFile("${server.url("/")}/api/files?ctx=c1&path=a.txt")
+            fail("ожидался ApiError")
+        } catch (e: ApiError) {
+            assertEquals(0, e.status)
+            assertTrue(e.message!!.contains("чужого хоста"))
+        }
+        // Запрос не должен дойти до сервера вовсе.
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `origin-guard — serverOrigin совпадает с сервером → скачивание работает`() = runBlocking {
+        AuthTokenHolder.serverOrigin = server.url("/")
+        server.enqueue(MockResponse().setBody(okio.Buffer().write("data".toByteArray())))
+
+        val result = client("tok").downloadFile("${server.url("/")}/api/files?ctx=c1&path=a.txt")
+
+        assertEquals("data", String(result.bytes))
+        assertEquals("a.txt", result.filename)
+        assertEquals(1, server.requestCount)
     }
 
     @Test

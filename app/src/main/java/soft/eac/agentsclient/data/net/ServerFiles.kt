@@ -1,5 +1,11 @@
 package soft.eac.agentsclient.data.net
 
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
+import java.security.MessageDigest
+
 /**
  * Скачивание файлов сервера multiagents по markdown-ссылкам чата
  * (фича владельца 19 дек: «скачивание файлов по ссылкам, всё в рамках приложения»).
@@ -49,7 +55,9 @@ internal fun serverFileQueryPath(url: String): String? {
  * Имя файла для [ServerFileDownload]: basename параметра `path` ссылки (последний сегмент
  * после '/'), percent-decoded; из имени выбрасываются '/' и '\\' (путь) и управляющие
  * символы (cache-safe); пробелы/«+» — легальные символы имени, сохраняются;
- * пусто/мусор → `file`. Чистая JVM-функция — покрыта unit-тестами.
+ * пусто/мусор → `file`. Служебные сегменты "."/".." тоже отбраковываются в `file`
+ * (иначе запись в кэш дала бы IOException вместо деградации в сообщение; N8-F2).
+ * Чистая JVM-функция — покрыта unit-тестами.
  */
 fun filenameFromServerFileUrl(url: String): String {
     val path = serverFileQueryPath(url) ?: return "file"
@@ -57,7 +65,49 @@ fun filenameFromServerFileUrl(url: String): String {
     val sanitized = buildString(base.length) {
         for (c in base) if (c != '/' && c != '\\' && !c.isISOControl()) append(c)
     }
-    return sanitized.ifBlank { "file" }
+    val name = sanitized.ifBlank { "file" }
+    return if (name == "." || name == "..") "file" else name
+}
+
+/**
+ * Короткий детерминированный хэш URL: первые 6 hex-символов SHA-256 от UTF-8 байтов ссылки.
+ * Суффикс кэш-имени OTHER-просмотра ([serverFileCacheFilename]): одно и то же имя файла из
+ * разных чатов (a/b.txt vs c/b.txt) больше не перезаписывает кэш чужого просмотра, а один
+ * и тот же URL всегда даёт одно имя (N8-F2). internal — чистая JVM-функция, покрыта тестами.
+ */
+internal fun shortUrlHash(url: String): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
+    return digest.joinToString("") { "%02x".format(it) }.substring(0, 6)
+}
+
+/**
+ * Имя файла для кэша `cacheDir/file-viewer/`: исходное имя + `-<6 hex от SHA-256(url)>`
+ * перед расширением (dots в начале имени — часть имени, не расширение: ".bashrc" →
+ * ".bashrc-<hash>"). Коллизий между разными URL практически нет; стабильно для одного URL.
+ * Имя в TopBar просмотра остаётся исходным. Чистая JVM-функция.
+ */
+fun serverFileCacheFilename(url: String): String {
+    val name = filenameFromServerFileUrl(url)
+    val dot = name.lastIndexOf('.')
+    val suffix = "-" + shortUrlHash(url)
+    return if (dot > 0) name.substring(0, dot) + suffix + name.substring(dot) else name + suffix
+}
+
+/**
+ * Декодирование байтов текста сервера для превью (L-1): строго UTF-8 (REPORT-политика —
+ * любой malformed/bom-мусор бросает исключение), при неудаче — тихий fallback windows-1251
+ * (типичный кейс: русскоязычные txt из редакторов Windows; Android его знает). Чистая
+ * JVM-функция — покрыта unit-тестами.
+ */
+fun decodeServerFileText(bytes: ByteArray): String {
+    val decoder = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+    return try {
+        decoder.decode(ByteBuffer.wrap(bytes)).toString()
+    } catch (_: CharacterCodingException) {
+        String(bytes, Charset.forName("windows-1251"))
+    }
 }
 
 /**

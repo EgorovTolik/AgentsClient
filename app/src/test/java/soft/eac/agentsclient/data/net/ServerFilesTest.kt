@@ -1,0 +1,95 @@
+package soft.eac.agentsclient.data.net
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Чистые хелперы ServerFiles.kt (ревью R8, N8-F2 / L-1):
+ * отбраковка "."/".." в имени, кэш-имя с суффиксом от URL, декодирование текста
+ * с fallback windows-1251. Все функции — JVM-чистые, без Android-зависимостей.
+ */
+class ServerFilesTest {
+
+    // ---------- filenameFromServerFileUrl: "." и ".." ----------
+
+    @Test
+    fun `имена точка и double-dot отбраковываются в file`() {
+        assertEquals("file", filenameFromServerFileUrl("http://h/api/files?path=."))
+        assertEquals("file", filenameFromServerFileUrl("http://h/api/files?path=%2E%2E"))
+        // Легитимные имена не задеваем.
+        assertEquals("..txt", filenameFromServerFileUrl("http://h/api/files?path=..txt"))
+        assertEquals("a.b", filenameFromServerFileUrl("http://h/api/files?path=a.b"))
+    }
+
+    // ---------- serverFileCacheFilename / shortUrlHash ----------
+
+    @Test
+    fun `кэш-имя — суффикс shortHash(url) перед расширением`() {
+        val url = "http://h/api/files?ctx=c1&path=a.txt"
+        val name = serverFileCacheFilename(url)
+
+        assertTrue(name.startsWith("a-"))
+        assertTrue(name.endsWith(".txt"))
+        // Хэш — ровно 6 hex-символов между дефисом и точкой.
+        val hash = name.substring(name.lastIndexOf('-') + 1, name.lastIndexOf('.'))
+        assertEquals(6, hash.length)
+        assertTrue(hash.all { it in "0123456789abcdef" })
+    }
+
+    @Test
+    fun `кэш-имя стабильно для одного URL и различается для разных чатов с тем же именем`() {
+        val url1 = "http://h/api/files?ctx=c1&path=b.txt"
+        val url2 = "http://h/api/files?ctx=c2&path=b.txt"
+
+        assertEquals(serverFileCacheFilename(url1), serverFileCacheFilename(url1))
+        assertNotEquals(serverFileCacheFilename(url1), serverFileCacheFilename(url2))
+    }
+
+    @Test
+    fun `кэш-имя — точка в начале имени это часть имени, не расширение`() {
+        val name = serverFileCacheFilename("http://h/api/files?path=.bashrc")
+        assertTrue(name.startsWith(".bashrc-"))
+    }
+
+    @Test
+    fun `shortUrlHash — детерминирован 6 hex символов`() {
+        val h = shortUrlHash("http://h/api/files?ctx=c1&path=a.txt")
+        assertEquals(h, shortUrlHash("http://h/api/files?ctx=c1&path=a.txt"))
+        assertEquals(6, h.length)
+    }
+
+    // ---------- decodeServerFileText ----------
+
+    @Test
+    fun `decode — чистый UTF-8 (кириллица и emoji) остаётся UTF-8`() {
+        val text = "Привет, мир 🌍 — длинный текст с эмодзи"
+        assertEquals(text, decodeServerFileText(text.toByteArray(Charsets.UTF_8)))
+    }
+
+    @Test
+    fun `decode — валидный windows-1251 (не UTF-8) декодируется fallback'ом`() {
+        // «Привет» в windows-1251; байты 0xCF..0xF2 — malformed для строгого UTF-8.
+        val cp1251 = byteArrayOf(
+            0xCF.toByte(), 0xF0.toByte(), 0xE8.toByte(),
+            0xE2.toByte(), 0xE5.toByte(), 0xF2.toByte(),
+        )
+        assertEquals("Привет", decodeServerFileText(cp1251))
+    }
+
+    @Test
+    fun `decode — битый UTF-8 с高位 байтами не бросает, падает в cp1251`() {
+        // 0xC3 0x28 — обрезанная последовательность, 0xFF в UTF-8 недопустим вовсе.
+        val broken = byteArrayOf('A'.code.toByte(), 0xC3.toByte(), 0x28, 0xFF.toByte())
+        val decoded = decodeServerFileText(broken)
+        // cp1251 отображает каждый байт в символ — строка той же длины, без исключения.
+        assertEquals(broken.size, decoded.length)
+    }
+
+    @Test
+    fun `decode — ASCII и пустой вход`() {
+        assertEquals("", decodeServerFileText(ByteArray(0)))
+        assertEquals("plain ascii", decodeServerFileText("plain ascii".toByteArray()))
+    }
+}

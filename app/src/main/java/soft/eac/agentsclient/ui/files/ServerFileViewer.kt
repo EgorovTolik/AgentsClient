@@ -43,8 +43,10 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import soft.eac.agentsclient.data.net.ServerFileDownload
+import soft.eac.agentsclient.data.net.decodeServerFileText
 import soft.eac.agentsclient.data.net.describeError
 import soft.eac.agentsclient.data.net.filenameFromServerFileUrl
+import soft.eac.agentsclient.data.net.serverFileCacheFilename
 import soft.eac.agentsclient.ui.chat.rows.ServerFileType
 import soft.eac.agentsclient.ui.chat.rows.classifyServerFile
 import soft.eac.agentsclient.ui.chat.rows.isMonospaceServerFile
@@ -58,11 +60,13 @@ import java.io.File
  * (IMAGE уходит в существующий lightbox [soft.eac.agentsclient.ui.chat.ImageViewer]).
  *
  * Маршрутизация:
- * - TEXT — байты декодируются в UTF-8 и показываются в SelectionContainer
+ * - TEXT — байты декодируются (UTF-8 с fallback windows-1251, [decodeServerFileText])
+ *   и показываются в SelectionContainer
  *   (кодовые расширения — моноширинный шрифт); очень длинные файлы обрезаются
  *   по [MAX_TEXT_CHARS] с подписью;
- * - OTHER — байты сохраняются в `cacheDir/file-viewer/<имя>` и открываются
- *   системным просмотрщиком через FileProvider (ACTION_VIEW + MIME + grant-read);
+ * - OTHER — байты сохраняются в `cacheDir/file-viewer/<имя>-<хэш-url>.<ext>`
+ *   (суффикс от URL — защита от коллизий одинаковых имён между чатами, N8-F2)
+ *   и открываются системным просмотрщиком через FileProvider (ACTION_VIEW + MIME + grant-read);
  *   при отсутствии обработчика — сообщение прямо в теле оверлея.
  *
  * Загрузка — через инъектированную [download]-функцию (ChatScreen прокидывает
@@ -152,7 +156,7 @@ fun ServerFileViewer(
                         is ViewerState.Ready -> {
                             val type = remember(s.file.filename, url) { classifyServerFile(url) }
                             if (type == ServerFileType.OTHER) {
-                                OtherFileContent(download = s.file)
+                                OtherFileContent(url = url, download = s.file)
                             } else {
                                 TextContent(url = url, file = s.file)
                             }
@@ -165,14 +169,23 @@ fun ServerFileViewer(
 }
 
 /**
- * TEXT: декодирование в UTF-8 + прокручиваемый SelectionContainer. Кодовые расширения —
- * FontFamily.Monospace; обрезка длинных файлов по [MAX_TEXT_CHARS] с поясняющей подписью.
+ * TEXT: декодирование байтов ([decodeServerFileText]: UTF-8, fallback windows-1251) +
+ * прокручиваемый SelectionContainer. Кодовые расширения — FontFamily.Monospace; обрезка
+ * длинных файлов по [MAX_TEXT_CHARS] с поясняющей подписью.
  */
 @Composable
 private fun TextContent(url: String, file: ServerFileDownload) {
-    val fullText = remember(file.bytes) { String(file.bytes, Charsets.UTF_8) }
+    val fullText = remember(file.bytes) { decodeServerFileText(file.bytes) }
     val truncated = fullText.length > MAX_TEXT_CHARS
-    val shown = if (truncated) fullText.substring(0, MAX_TEXT_CHARS) else fullText
+    // Обрезка могла разрезать surrogate pair: если последний символ — high surrogate,
+    // сдвигаем границу на один символ назад (иначе невалидный lone surrogate в Text).
+    val shown = if (truncated) {
+        fullText.substring(0, MAX_TEXT_CHARS).let { cut ->
+            if (cut.isNotEmpty() && cut.last().isHighSurrogate()) cut.dropLast(1) else cut
+        }
+    } else {
+        fullText
+    }
     // Моноширинный шрифт — только для «кодовых» расширений (txt/md/log — пропорциональный).
     val fontFamily = remember(url) { if (isMonospaceServerFile(url)) FontFamily.Monospace else FontFamily.Default }
 
@@ -218,14 +231,14 @@ private sealed interface OpenResult {
  * (snackbar-хоста у оверлея нет — по минимально допустимому варианту ТЗ).
  */
 @Composable
-private fun OtherFileContent(download: ServerFileDownload) {
+private fun OtherFileContent(url: String, download: ServerFileDownload) {
     val context = LocalContext.current
     var openTick by remember { mutableStateOf(0) }
     var result by remember { mutableStateOf<OpenResult?>(null) }
     // Повторная попытка «открыть» — по тапу; старт автоматически после загрузки.
-    LaunchedEffect(download.filename, download.bytes.size, openTick) {
+    LaunchedEffect(url, download.filename, download.bytes.size, openTick) {
         result = withContext(Dispatchers.IO) {
-            runCatching { openInSystemViewer(context, download) }
+            runCatching { openInSystemViewer(context, url, download) }
                 .fold(
                     onSuccess = { OpenResult.Opened },
                     onFailure = { t ->
@@ -274,14 +287,19 @@ private fun OtherFileContent(download: ServerFileDownload) {
 }
 
 /**
- * Копирование байтов в `cacheDir/file-viewer/<имя>` + ACTION_VIEW через FileProvider.
- * Бросает [ActivityNotFoundException], если системного обработчика для MIME нет
- * (ловится в [OtherFileContent]).
+ * Копирование байтов в `cacheDir/file-viewer/<имя>-<хэш-url>.<ext>` + ACTION_VIEW через
+ * FileProvider. Суффикс [serverFileCacheFilename] защищает от коллизий одинаковых имён
+ * между чатами (a/b.txt vs c/b.txt). Бросает [ActivityNotFoundException], если системного
+ * обработчика для MIME нет (ловится в [OtherFileContent]).
  */
 @Throws(ActivityNotFoundException::class)
-private fun openInSystemViewer(context: android.content.Context, file: ServerFileDownload): Unit {
+private fun openInSystemViewer(
+    context: android.content.Context,
+    url: String,
+    file: ServerFileDownload,
+): Unit {
     val dir = File(context.cacheDir, "file-viewer").apply { mkdirs() }
-    val target = File(dir, file.filename)
+    val target = File(dir, serverFileCacheFilename(url))
     target.writeBytes(file.bytes)
 
     val authority = "${context.packageName}.fileprovider"
@@ -293,7 +311,7 @@ private fun openInSystemViewer(context: android.content.Context, file: ServerFil
     context.startActivity(intent)
 }
 
-/** MIME по расширению файла (MimeTypeMap; фолбэк text/plain для неизвестных текстовых). */
+/** MIME по расширению файла (MimeTypeMap; фолбэк application/octet-stream для неизвестных). */
 private fun mimeTypeFor(filename: String): String {
     val ext = filename.substringAfterLast('.', "")
     val guessed = ext.lowercase().let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }

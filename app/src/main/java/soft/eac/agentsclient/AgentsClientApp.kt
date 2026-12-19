@@ -5,6 +5,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okhttp3.OkHttpClient
+import java.io.File
 import soft.eac.agentsclient.data.net.AuthTokenHolder
 
 /**
@@ -18,6 +19,8 @@ class AgentsClientApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // L-2: каталог кэша file-viewer больше не растёт вечно — чистим файлы старше 7 дней.
+        evictOldFileViewerCache()
         // Coil-синглтон с OkHttp-интерцептором X-Token: картинки `/api/files?…` в markdown
         // идут через REST под auth (mobile-api-guide §3), без заголовка сервер отвечает 401
         // и на месте изображения оставалась пустота. Токен/origin сервера обновляет
@@ -44,5 +47,26 @@ class AgentsClientApp : Application() {
                 .components { add(OkHttpNetworkFetcherFactory(ok)) }
                 .build(),
         )
+    }
+
+    /**
+     * Evict файлов `cacheDir/file-viewer/` старше [FILE_VIEWER_CACHE_TTL_MS] (L-2).
+     * Best-effort: каталог не создаётся (лишь трогаем, если существует), любую IOException
+     * глотаем — падение приложения из-за чистки кэша недопустимо.
+     */
+    private fun evictOldFileViewerCache() {
+        val dir = File(cacheDir, "file-viewer")
+        if (!dir.isDirectory) return
+        val cutoff = System.currentTimeMillis() - FILE_VIEWER_CACHE_TTL_MS
+        runCatching {
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && f.lastModified() < cutoff) f.delete()
+            }
+        }
+    }
+
+    private companion object {
+        /** Возраст кэш-файлов file-viewer до удаления (7 дней). */
+        const val FILE_VIEWER_CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
     }
 }
