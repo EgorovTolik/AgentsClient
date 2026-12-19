@@ -28,7 +28,7 @@ import java.nio.file.Files
 /**
  * Тесты проводки офлайн-кэша в [AppStateStore] (фидбек владельца 19 дек):
  * восстановление холодного старта (contexts + последний чат с историей) из кэша и
- * непЗатирание кэша пустым списком контекстов. Скоуп — Unconfined (как в AppStateStoreTest),
+ * не затирание кэша пустым списком контекстов. Скоуп — Unconfined (как в AppStateStoreTest),
  * IO кэша — реальный Dispatchers.IO, поэтому условия ждут через awaitUntil.
  */
 class AppStateStoreOfflineCacheTest {
@@ -98,7 +98,7 @@ class AppStateStoreOfflineCacheTest {
         assertEquals(listOf("live"), store.contexts.value.map { it.id })
     }
 
-    // ---------- непЗатирание кэша ----------
+    // ---------- не затирание кэша ----------
 
     @Test
     fun `пустые contexts не затирают кэш`() = runBlocking {
@@ -114,6 +114,34 @@ class AppStateStoreOfflineCacheTest {
         assertTrue(awaitUntil { store.contexts.value.isEmpty() })
         delay(200) // debounce-коллектор мог бы перезаписать — даём окну отработать
         assertEquals(seeded, runBlocking { AppDataCache(baseDir).loadContexts() })
+    }
+
+    @Test
+    fun `легитимно пустой живой contexts не воскрешается кэшем (F-O1)`() = runBlocking {
+        val cache = AppDataCache(baseDir)
+        cache.saveContexts(listOf(ctx("stale")))
+        cache.saveLastCtxId(null)
+
+        val store = newStore(cache)
+        // Живой WS успевает прислать ПУСТОЙ список до применения кэша (loadContexts на IO
+        // ещё не вернулся): флаг liveContextsSeen должен заблокировать seed.
+        store.onWsMessage(ServerMsg.ContextsMsg(emptyList()))
+        delay(300) // даём лавне восстановления отработать/отбить
+        assertTrue(store.contexts.value.isEmpty())
+        assertEquals(null, store.activeCtxId.value)
+        // Кэш-файл не перезаписан кэшированным состоянием (он был прочитан, но не применён).
+        assertEquals(listOf("stale"), cache.loadContexts()?.map { it.id })
+    }
+
+    @Test
+    fun `context_deleted удаляет кэш истории контекста (L-1)`() = runBlocking {
+        val cache = AppDataCache(baseDir)
+        cache.saveMessages("c1", listOf(msg(1)))
+        assertTrue(cache.messageFile("c1").exists())
+
+        val store = newStore(cache)
+        store.onWsMessage(ServerMsg.ContextDeletedMsg(ctxId = "c1"))
+        assertTrue(awaitUntil { !cache.messageFile("c1").exists() })
     }
 
     @Test

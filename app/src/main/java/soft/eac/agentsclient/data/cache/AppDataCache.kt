@@ -120,6 +120,16 @@ class AppDataCache(
         }.getOrNull()
     }
 
+    /**
+     * Удалить кэш истории контекста (ревью 78cf035, L-1): вызывается на context_deleted,
+     * иначе файл истории остаётся сиротой в filesDir навсегда. Нет файла — no-op.
+     */
+    suspend fun deleteMessages(ctxId: String) {
+        withContext(ioDispatcher) {
+            runCatching { messageFile(ctxId).delete() }
+        }
+    }
+
     // ---------- Файлы и атомарная запись ----------
 
     private fun contextsFile(): File = File(rootDir, CONTEXTS_FILE)
@@ -128,10 +138,14 @@ class AppDataCache(
     /** Файл истории для ctxId (имя уже очищено [messageFileName] — path-traversal исключён). */
     internal fun messageFile(ctxId: String): File = File(messagesDir, messageFileName(ctxId))
 
-    /** Запись tmp → rename: читатель видит либо старое, либо новое состояние файла. */
+    /**
+     * Запись tmp → rename: читатель видит либо старое, либо новое состояние файла.
+     * Имя tmp уникально (UUID) — два параллельных писателя одного файла не затирают
+     * друг друга tmp (ревью 78cf035, L-2).
+     */
     private fun atomicWriteText(target: File, text: String) {
         target.parentFile?.mkdirs()
-        val tmp = File(target.parentFile, "${target.name}.tmp")
+        val tmp = File(target.parentFile, "${target.name}.${java.util.UUID.randomUUID()}.tmp")
         tmp.writeText(text)
         try {
             Files.move(

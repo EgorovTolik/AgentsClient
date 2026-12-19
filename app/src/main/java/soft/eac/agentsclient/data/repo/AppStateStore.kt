@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChanged // (combine-поток истории — там фильтр уместен)
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import soft.eac.agentsclient.data.cache.AppDataCache
@@ -101,6 +101,13 @@ class AppStateStore(
     // ---------- Состояние: стор ----------
 
     private val _contexts = MutableStateFlow<List<ContextMeta>>(emptyList())
+
+    /**
+     * «Живой сервер уже отдавал список контекстов» — защита seed'а офлайн-кэша от легитимно
+     * пустого live-списка (все чаты удалены): кэш не должен воскрешать удалённые чаты
+     * поверх авторитетного пустого ответа (ревью 78cf035, F-O1).
+     */
+    private var liveContextsSeen = false
 
     /** Список контекстов чатов (WS contexts/context_created/renamed/deleted + handoff-патчи). */
     val contexts: StateFlow<List<ContextMeta>> = _contexts.asStateFlow()
@@ -259,10 +266,14 @@ class AppStateStore(
 
         // useServerMessages.ts: context_deleted — filter + сброс active/стримера при совпадении.
         put(ServerMsg.ContextDeletedMsg::class, typed<ServerMsg.ContextDeletedMsg> { m ->
+            liveContextsSeen = true // живой сервер жив: seed кэша уже не нужен
             val wasActive = isActiveCtx(m.ctxId)
             _contexts.update { cs -> cs.filter { it.id != m.ctxId } }
             if (_activeCtxId.value == m.ctxId) setActiveCtx(null)
             if (wasActive) streamer.replaceMessages(emptyList())
+            // Удалённый контекст — чистим его кэш истории, иначе файл остаётся сиротой навсегда
+            // (ревью 78cf035, L-1).
+            dataCache?.let { cache -> scope.launch { cache.deleteMessages(m.ctxId) } }
         })
 
         // useServerMessages.ts: message_received — сброс input (только главный чат; он единственный).
@@ -401,6 +412,7 @@ class AppStateStore(
 
     /** useServerMessages.ts contexts: setContexts + init заглушек + автозагрузка самого свежего чата. */
     private fun onContexts(m: ServerMsg.ContextsMsg) {
+        liveContextsSeen = true // любой живой contexts — авторитетный ответ (включая пустой)
         _contexts.value = m.contexts
         recoveryRepo.initFromContexts(m.contexts)
         plansRepo.initFromContexts(m.contexts, _activeCtxId.value)
@@ -542,13 +554,16 @@ class AppStateStore(
     private fun wireOfflineCache(cache: AppDataCache) {
         scope.launch {
             val cached = cache.loadContexts()
-            // Живой WS мог успеть прислать contexts раньше — тогда кэш не нужен.
-            if (_contexts.value.isEmpty() && !cached.isNullOrEmpty()) {
+            // Живой WS мог успеть прислать contexts раньше — тогда кэш не нужен; в том числе
+            // легитимно ПУСТЫЙ список (все чаты удалены) — воскрешать кэш нельзя (F-O1).
+            if (_contexts.value.isEmpty() && !liveContextsSeen && !cached.isNullOrEmpty()) {
                 _contexts.value = cached
                 restoreLastChat(cache, cached)
             }
         }
         scope.launch {
+            // distinctUntilChanged на StateFlow не нужен: StateFlow сам конфлитит равные
+            // значения (==), повторных эмиссий одного списка сюда не придёт.
             contexts.collect { list -> if (list.isNotEmpty()) cache.saveContexts(list) }
         }
         scope.launch {
