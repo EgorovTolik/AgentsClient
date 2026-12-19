@@ -238,9 +238,20 @@ fun ChatScreen(
     // Условие «дописать вниз»: новая строка — сообщение ИЛИ пользователь уже у дна
     // (ревью правок, N-P1): иначе pill'ы (handoff/system) у дна оставляли новую строку
     // за пределами экрана — tailLen для не-сообщений не меняется и доводка не срабатывает.
+    //
+    // Открытие/переключение чата — прыжок сразу к хвосту БЕЗ анимации (фидбек владельца
+    // 19 дек): полёт сквозь длинную историю выглядит как «полоса прокрутки». Флаг сбрасывается
+    // на первой дописанной волне строк после смены activeCtxId; все остальные дорисовки
+    // (новое сообщение, рост стрима, FAB) остаются анимированными.
+    var openJumpPending by remember(activeCtxId) { mutableStateOf(true) }
     LaunchedEffect(rows.size) {
         if (listItems.isNotEmpty() && (lastRowIsMessage || isNearBottom)) {
-            listState.animateScrollToItem(listItems.lastIndex)
+            if (openJumpPending) {
+                openJumpPending = false
+                listState.scrollToItem(listItems.lastIndex)
+            } else {
+                listState.animateScrollToItem(listItems.lastIndex)
+            }
         }
     }
 
