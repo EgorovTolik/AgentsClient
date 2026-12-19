@@ -38,6 +38,9 @@ internal fun defaultOkHttp(): OkHttpClient = OkHttpClient.Builder()
     .readTimeout(10, TimeUnit.SECONDS)
     .build()
 
+/** Read-таймаут скачивания файлов (фича владельца 19 дек): файлы крупнее превью — 60s. */
+private const val FILE_DOWNLOAD_READ_TIMEOUT_SECONDS = 60L
+
 /**
  * Базовый REST-клиент для сервера multiagents (зеркало apiFetch из web/src/api.ts).
  *
@@ -52,7 +55,12 @@ class RestClient(
     private val tokenProvider: () -> String?,
     /** Хук инвалидации токена при первом 401 (вызывается ДО retry). Может быть null. */
     var onUnauthorized: (() -> Unit)? = null,
-    private val ok: OkHttpClient = defaultOkHttp()
+    private val ok: OkHttpClient = defaultOkHttp(),
+    /**
+     * Лимит байтов [downloadFile] (фича владельца 19 дек: файлы по ссылкам чата).
+     * Параметр — для unit-тестов (малый лимит без 32 МБ в памяти); в проде — константа.
+     */
+    internal val downloadLimitBytes: Long = SERVER_FILE_MAX_DOWNLOAD_BYTES,
 ) {
     private fun baseUrl(): String = baseUrlProvider().trim().trimEnd('/')
 
@@ -111,6 +119,54 @@ class RestClient(
             if (!response.isSuccessful) throw ApiError(response.code, url, text)
             text
         }
+
+    /**
+     * Скачивание файла по АБСОЛЮТНОМУ URL (markdown-ссылка `/api/files?ctx=…&path=…`,
+     * резолвнутая [soft.eac.agentsclient.ui.chat.rows.resolveRelativeMarkdownLinks]).
+     * Фича владельца 19 дек: просмотр файлов чата внутри приложения (TEXT — оверлей,
+     * OTHER — FileProvider), а не переход в браузер.
+     *
+     * Семантика как у [execute]: X-Token из tokenProvider, при 401 — вызов
+     * [onUnauthorized] и повтор РОВНО ОДИН раз; !ok → ApiError. Read-таймаут поднят
+     * до 60s (клиент-[ok] деривируется через newBuilder — пулы/диспетчер общие).
+     * Чтение потоковое с hard-cap [downloadLimitBytes] (превышение → [FileTooLargeException]).
+     */
+    suspend fun downloadFile(absoluteUrl: String): ServerFileDownload = withContext(Dispatchers.IO) {
+        val fileClient = ok.newBuilder()
+            .readTimeout(FILE_DOWNLOAD_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+
+        var response = sendGetWith(fileClient, absoluteUrl, tokenProvider())
+        if (response.code == 401) {
+            response.close()
+            onUnauthorized?.invoke()
+            response = sendGetWith(fileClient, absoluteUrl, tokenProvider())
+        }
+
+        response.use { resp ->
+            if (!resp.isSuccessful) {
+                // Тело ошибки сервера мало (< КБ): читаем целиком для ApiError-деталей.
+                throw ApiError(resp.code, absoluteUrl, resp.body.string())
+            }
+            val input = resp.body.byteStream()
+            val out = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(16 * 1024)
+            while (true) {
+                val n = input.read(chunk)
+                if (n < 0) break
+                out.write(chunk, 0, n)
+                if (out.size() > downloadLimitBytes) throw FileTooLargeException(downloadLimitBytes)
+            }
+            ServerFileDownload(filenameFromServerFileUrl(absoluteUrl), out.toByteArray())
+        }
+    }
+
+    /** GET-запрос к произвольному клиенту с X-Token (общая шапка с [send], без JSON-тел). */
+    private fun sendGetWith(client: OkHttpClient, url: String, token: String?): okhttp3.Response {
+        val builder = Request.Builder().url(url).get()
+        if (!token.isNullOrBlank()) builder.header("X-Token", token.trim())
+        return client.newCall(builder.build()).execute()
+    }
 
     private fun send(method: String, url: String, body: JsonElement?, token: String?): okhttp3.Response {
         val builder = Request.Builder().url(url)

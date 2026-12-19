@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Пути FileProvider для просмотрщика файлов по ссылкам чата (фича владельца 19 дек):
+     только cacheDir/file-viewer/ — байты OTHER-файлов перед системным ACTION_VIEW. -->
+<paths>
+    <cache-path
+        name="file_viewer"
+        path="file-viewer/" />
+</paths>

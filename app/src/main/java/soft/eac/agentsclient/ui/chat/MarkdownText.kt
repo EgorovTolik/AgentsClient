@@ -17,8 +17,14 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
@@ -38,6 +44,7 @@ import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.parser.MarkdownParser
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.ast.findChildOfType
+import soft.eac.agentsclient.ui.chat.rows.isServerFileUrl
 import soft.eac.agentsclient.ui.chat.rows.resolveRelativeMarkdownLinks
 
 /**
@@ -45,6 +52,13 @@ import soft.eac.agentsclient.ui.chat.rows.resolveRelativeMarkdownLinks
  * в markdown. Провайдится в RootApp из сохранённых настроек; пустая строка = резолв выключен.
  */
 val LocalServerBaseUrl = staticCompositionLocalOf { "" }
+
+/**
+ * Калбэк «тап по ссылке на файл сервера» (/api/files?…) — провайдится из ChatScreen
+ * (маршрутизация IMAGE → lightbox, TEXT → текстовый оверлей, OTHER → FileProvider;
+ * фича владельца 19 дек: файлы по ссылкам чата внутри приложения). Дефолт — no-op.
+ */
+val LocalServerFileOpen = staticCompositionLocalOf<(String) -> Unit> { {} }
 
 /**
  * Обёртка над mikepenz multiplatform-markdown-renderer (Android + m3).
@@ -75,17 +89,50 @@ fun MarkdownText(
     val resolved = remember(text, base) { resolveRelativeMarkdownLinks(text, base) }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val state = remember(resolved) { parsedMarkdownCache.getOrParse(resolved) }
-    Markdown(
-        state,
-        colors = markdownColor(
-            codeBackground = if (dark) Color(0xFF0D1117) else SoftSlateCodeBgLight,
-            inlineCodeBackground = if (dark) Color(0xFF1F2937) else SoftSlateCodeBgLight,
-            darkTheme = dark,
-        ),
-        imageTransformer = ServerImageTransformer,
-        typography = chatTypography(),
-        modifier = modifier,
-    )
+    // Перехват кликов по ссылкам (фича владельца 19 дек: файлы по ссылкам чата):
+    // дефолтный linkInteractionListener библиотеки зовёт LocalUriHandler.openUri →
+    // системный ACTION_VIEW → браузер. Подменяем handler: ссылки /api/files?… уходят
+    // в LocalServerFileOpen (внутри приложения), прочие зеркалируют ACTION_VIEW.
+    CompositionLocalProvider(LocalUriHandler provides serverFileAwareUriHandler()) {
+        Markdown(
+            state,
+            colors = markdownColor(
+                codeBackground = if (dark) Color(0xFF0D1117) else SoftSlateCodeBgLight,
+                inlineCodeBackground = if (dark) Color(0xFF1F2937) else SoftSlateCodeBgLight,
+                darkTheme = dark,
+            ),
+            imageTransformer = ServerImageTransformer,
+            typography = chatTypography(),
+            modifier = modifier,
+        )
+    }
+}
+
+/**
+ * UriHandler с перехватом ссылок серверных файлов ([isServerFileUrl] против
+ * [LocalServerBaseUrl]): серверные — в [LocalServerFileOpen], внешние — прежний
+ * ACTION_VIEW через локальный контекст (ActivityNotFoundException проглатываем —
+ * зеркало поведения дефолтного handler'а библиотеки, без краша).
+ */
+@Composable
+private fun serverFileAwareUriHandler(): UriHandler {
+    val context = LocalContext.current
+    val base = LocalServerBaseUrl.current
+    val fileOpen = LocalServerFileOpen.current
+    return remember(context, base, fileOpen) { object : UriHandler {
+        override fun openUri(uri: String) {
+            if (isServerFileUrl(uri, base)) {
+                fileOpen(uri)
+                return
+            }
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
+            }.onFailure { t ->
+                // Нет обработчика для схемы/URI — молча пропускаем (как дефолт библиотеки).
+                android.util.Log.d("MarkdownText", "openUri failed for $uri: ${t.message}")
+            }
+        }
+    } }
 }
 
 /**

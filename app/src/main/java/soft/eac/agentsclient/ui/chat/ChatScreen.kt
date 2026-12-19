@@ -96,6 +96,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import soft.eac.agentsclient.data.model.Handoff
 import soft.eac.agentsclient.data.model.Plan
+import soft.eac.agentsclient.data.net.AuthTokenHolder
+import soft.eac.agentsclient.data.net.RestClient
 import soft.eac.agentsclient.data.repo.DECISION_TEXTS
 import soft.eac.agentsclient.data.repo.PlanUtils
 import soft.eac.agentsclient.data.repo.RecoveryEntry
@@ -106,8 +108,11 @@ import soft.eac.agentsclient.domain.SentState
 import soft.eac.agentsclient.domain.WsConnState
 import soft.eac.agentsclient.ui.chat.rows.ChatListItem
 import soft.eac.agentsclient.ui.chat.rows.ChatRow
+import soft.eac.agentsclient.ui.chat.rows.ServerFileType
 import soft.eac.agentsclient.ui.chat.rows.buildChatListItems
 import soft.eac.agentsclient.ui.chat.rows.buildChatRows
+import soft.eac.agentsclient.ui.chat.rows.classifyServerFile
+import soft.eac.agentsclient.ui.files.ServerFileViewer
 import soft.eac.agentsclient.ui.plans.PlanEditorModal
 import soft.eac.agentsclient.ui.theme.LocalSemanticColors
 
@@ -168,6 +173,20 @@ fun ChatScreen(
     // rememberSaveable: поворот экрана при открытом lightbox не закрывает просмотр
     // (ревью 19 дек, A-7).
     var viewerUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    // URL файла сервера для оверлейного просмотра (фича владельца 19 дек: файлы по
+    // ссылкам чата): тап по текстовой markdown-ссылке /api/files?… (TEXT/OTHER).
+    // IMAGE маршрутизируется в viewerUrl (lightbox) — см. LocalServerFileOpen ниже.
+    var serverFileUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    // Downloader для ServerFileViewer: RestClient поверх AuthTokenHolder (токен/origin
+    // держит MainActivity актуальными, включая bootstrap-ротацию — тот же источник,
+    // что и Coil-интерцептор картинок). AppViewModel.api приватен, AppRoot вне зоны
+    // задачи, поэтому отдельный клиент здесь (lazy: OkHttpClient не создаём,
+    // пока пользователь вообще открыл файл по ссылке); onUnauthorized не подключён —
+    // 401 покажет Error-состояние viewer'а с «Повторить» (инвалидация токена живёт в WS/reauth-слое).
+    val filesRest by remember { lazy { RestClient(
+        baseUrlProvider = { AuthTokenHolder.serverOrigin?.toString().orEmpty() },
+        tokenProvider = { AuthTokenHolder.token.ifBlank { null } },
+    ) } }
 
     val nameOf: (String?) -> String = { id ->
         agents.firstOrNull { it.id == id }?.name ?: (id ?: "—")
@@ -283,8 +302,20 @@ fun ChatScreen(
     }
 
     // Тап по картинке в markdown-пузырях → детальный просмотр (MarkdownText-трансформер
-    // читает этот local и вешает clickable на ImageData.modifier).
-    CompositionLocalProvider(LocalChatImageTap provides { url -> viewerUrl = url }) {
+    // читает этот local и вешает clickable на ImageData.modifier). Плюс перехват
+    // текстовых ссылок /api/files?… (фича владельца 19 дек): classify ВЫПОЛНЯЕТСЯ В КАЛБЭКЕ
+    // ДО открытия — IMAGE идёт в тот же lightbox (никакой двойной загрузки байтов,
+    // ImageViewer не трогаем), TEXT/OTHER — в ServerFileViewer-оверлей.
+    CompositionLocalProvider(
+        LocalChatImageTap provides { url -> viewerUrl = url },
+        LocalServerFileOpen provides { url ->
+            if (classifyServerFile(url) == ServerFileType.IMAGE) {
+                viewerUrl = url
+            } else {
+                serverFileUrl = url
+            }
+        },
+    ) {
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -528,6 +559,15 @@ fun ChatScreen(
     // Детальный просмотр изображения поверх чата (фидбек владельца 19 дек; web-аналог —
     // lightbox в App.tsx): отдельный контейнер поверх, зум/панорама жестами.
     viewerUrl?.let { url -> ImageViewer(url = url, onClose = { viewerUrl = null }) }
+
+    // Просмотрщик файлов сервера (TEXT/OTHER ссылки /api/files?…; фича владельца 19 дек).
+    serverFileUrl?.let { url ->
+        ServerFileViewer(
+            url = url,
+            onClose = { serverFileUrl = null },
+            download = { filesRest.downloadFile(it) },
+        )
+    }
 
     // Модалка истории восстановлений цепочки (клик по Restore-бейджу; RecoveryHistoryModal.tsx).
     if (showRecoveryHistory && activeCtxId != null) {

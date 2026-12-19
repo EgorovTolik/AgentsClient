@@ -28,6 +28,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- FileProvider для просмотра скачанных по ссылкам чата файлов (OTHER →
+             ACTION_VIEW): байты лежат в cacheDir/file-viewer/ (фича владельца 19 дек).
+             res/xml/file_paths.xml ограничивает видимость каталогом file-viewer/. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

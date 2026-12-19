@@ -1,0 +1,168 @@
+package soft.eac.agentsclient.data.net
+
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Тесты скачивания файлов сервера по ссылкам чата (фича владельца 19 дек):
+ * filenameFromServerFileUrl / percentDecode (чистая логика) + RestClient.downloadFile
+ * на MockWebServer (X-Token, 401-retry, !ok → ApiError, hard-cap лимита).
+ */
+class ServerFileDownloadTest {
+
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    // ---------- filenameFromServerFileUrl ----------
+
+    @Test
+    fun `имя — basename из path-query, percent-decoded`() {
+        assertEquals(
+            "poem.txt",
+            filenameFromServerFileUrl("http://h/api/files?ctx=c1&path=poem.txt"),
+        )
+        assertEquals(
+            "my notes.md",
+            filenameFromServerFileUrl("http://h/api/files?ctx=c1&path=my%20notes.md"),
+        )
+        assertEquals(
+            "x.png",
+            filenameFromServerFileUrl("http://h/api/files?ctx=c1&path=attachments%2Fx.png"),
+        )
+    }
+
+    @Test
+    fun `пустой или мусорный path — file`() {
+        assertEquals("file", filenameFromServerFileUrl("http://h/api/files"))
+        assertEquals("file", filenameFromServerFileUrl("http://h/api/files?ctx=c1"))
+        assertEquals("file", filenameFromServerFileUrl("http://h/api/files?path="))
+        assertEquals("file", filenameFromServerFileUrl("http://h/api/files?path=%2F%2F"))
+    }
+
+    @Test
+    fun `path-traversal в имени съедается basename и sanitize`(): Unit {
+        // После decode путь "a/../secret.txt" → basename "secret.txt";
+        // служебные сегменты и '/' в имя не попадают (cache-safe).
+        assertEquals(
+            "secret.txt",
+            filenameFromServerFileUrl("http://h/api/files?path=a%2F..%2Fsecret.txt"),
+        )
+    }
+
+    @Test
+    fun `plus в query остаётся символом имени, не пробелом`() {
+        assertEquals(
+            "a+b.log",
+            filenameFromServerFileUrl("http://h/api/files?path=a+b.log"),
+        )
+    }
+
+    // ---------- percentDecode ----------
+
+    @Test
+    fun `percentDecode — ascii, utf-8 и некорректные последовательности`() {
+        assertEquals("plain", percentDecode("plain"))
+        assertEquals("a b", percentDecode("a%20b"))
+        assertEquals("привет.txt", percentDecode("%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82.txt"))
+        // Срезанный %XX (не hex) остаётся литералом.
+        assertEquals("100%zz", percentDecode("100%zz"))
+        assertEquals("%", percentDecode("%"))
+    }
+
+    // ---------- RestClient.downloadFile ----------
+
+    private fun client(
+        token: String?,
+        onUnauthorized: (() -> Unit)? = null,
+        limitBytes: Long = SERVER_FILE_MAX_DOWNLOAD_BYTES,
+    ) = RestClient(
+        baseUrlProvider = { server.url("/").toString() },
+        tokenProvider = { token },
+        onUnauthorized = onUnauthorized,
+        ok = defaultOkHttp(),
+        downloadLimitBytes = limitBytes,
+    )
+
+    @Test
+    fun `скачивание — байты, X-Token и имя файла из ссылки`() = runBlocking {
+        val bytes = ByteArray(300) { (it % 251).toByte() }
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(bytes)))
+
+        val result = client("secret-token")
+            .downloadFile("${server.url("/")}/api/files?ctx=c1&path=my%20file.txt")
+
+        assertArrayEquals(bytes, result.bytes)
+        assertEquals("my file.txt", result.filename)
+        assertEquals("secret-token", server.takeRequest().getHeader("X-Token"))
+    }
+
+    @Test
+    fun `404 отдаёт ApiError с телом ошибки`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(404).setBody("""{"message":"not found"}""")
+        )
+        try {
+            client(null).downloadFile("${server.url("/")}/api/files?ctx=c1&path=missing.txt")
+            fail("ожидался ApiError")
+        } catch (e: ApiError) {
+            assertEquals(404, e.status)
+            assertTrue(e.body!!.contains("not found"))
+        }
+    }
+
+    @Test
+    fun `401 вызывает onUnauthorized и повторяет один раз`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"message":"unauthorized"}"""))
+        server.enqueue(MockResponse().setBody(okio.Buffer().write("data".toByteArray())))
+
+        val invalidations = AtomicInteger()
+        val result = client("stale", onUnauthorized = { invalidations.incrementAndGet() })
+            .downloadFile("${server.url("/")}/api/files?ctx=c1&path=a.txt")
+
+        assertEquals(1, invalidations.get())
+        assertEquals("a.txt", result.filename)
+        assertEquals("data", String(result.bytes))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `превышение лимита — FileTooLargeException с русским сообщением`() = runBlocking {
+        // Лимит 16 байт; тело 64 байта — потоковое чтение должно оборваться на cap.
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(ByteArray(64) { 7 })))
+        try {
+            client(null, limitBytes = 16)
+                .downloadFile("${server.url("/")}/api/files?ctx=c1&path=big.bin")
+            fail("ожидался FileTooLargeException")
+        } catch (e: FileTooLargeException) {
+            assertTrue(e.message!!.contains("Файл слишком большой для предпросмотра"))
+        }
+    }
+
+    @Test
+    fun `ровно лимит байтов — успех (boundary)`() = runBlocking {
+        val bytes = ByteArray(16) { 3 }
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(bytes)))
+        val result = client(null, limitBytes = 16)
+            .downloadFile("${server.url("/")}/api/files?ctx=c1&path=edge.bin")
+        assertArrayEquals(bytes, result.bytes)
+    }
+}
