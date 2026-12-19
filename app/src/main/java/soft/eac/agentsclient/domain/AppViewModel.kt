@@ -101,6 +101,10 @@ class AppViewModel(
 
         /** Текст-заглушка при отправке одного файла без текста (web useChatSend). */
         internal const val FILE_ONLY_TEXT = "Посмотри на файл"
+
+        /** Тосты офлайн-режима (фидбек владельца 19 дек: сервер недоступен). */
+        internal const val NOTICE_SERVER_DOWN = "Сервер недоступен — показаны офлайн-данные"
+        internal const val NOTICE_SERVER_UP = "Соединение с сервером восстановлено"
     }
 
     /** Скоуп подписок: переданный (тесты — Unconfined) или viewModelScope (продакшен). */
@@ -157,7 +161,7 @@ class AppViewModel(
     init {
         scope.launch { ws.incoming.collect { store.onWsMessage(it) } }
         scope.launch { ws.reconnectEvents.collect { store.onReconnect() } }
-        scope.launch { ws.connection.collect { _connection.value = it } }
+        scope.launch { ws.connection.collect { onWsConnectionState(it) } }
         // message_received (web: setMessageReceipt) — сброс «Отправлено…» + гашение watchdog.
         scope.launch {
             store.messageReceipts.collect {
@@ -165,6 +169,34 @@ class AppViewModel(
                 watchdogJob = null
                 _sentState.value = SentState.IDLE
             }
+        }
+    }
+
+    // ---------- Состояние соединения и офлайн-тосты (фидбек 19 дек) ----------
+
+    /**
+     * Тост «вниз» уже показан для текущего офлайн-эпизода. Сбрасывается на CONNECTED —
+     * так backoff-цикл WsClient (CONNECTING→DISCONNECTED на каждой неудачной попытке) не спамит:
+     * один тост DOWN на эпизод, включая холодный старт офлайн (первый DISCONNECTED без
+     * предшествующего CONNECTED тоже показывает тост).
+     */
+    private var offlineNoticeShown = false
+
+    /** Точка статуса соединения: зеркало в [_connection] + ровно один DOWN/UP-тост на эпизод. */
+    private fun onWsConnectionState(state: WsConnState) {
+        _connection.value = state
+        when (state) {
+            WsConnState.CONNECTED -> if (offlineNoticeShown) {
+                offlineNoticeShown = false
+                _notices.tryEmit(NOTICE_SERVER_UP)
+            }
+
+            WsConnState.DISCONNECTED -> if (!offlineNoticeShown) {
+                offlineNoticeShown = true
+                _notices.tryEmit(NOTICE_SERVER_DOWN)
+            }
+
+            WsConnState.CONNECTING -> Unit
         }
     }
 

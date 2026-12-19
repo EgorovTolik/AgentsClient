@@ -88,6 +88,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import android.content.ClipData
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -367,6 +368,17 @@ fun ChatScreen(
                         .fillMaxWidth()
                         .padding(8.dp),
                 ) {
+                    // Полоса «Офлайн» (фидбек владельца 19 дек): сервер недоступен — данные
+                    // на экране из локального кэша ([AppDataCache]). Видна и при пустом кэше.
+                    if (connection == WsConnState.DISCONNECTED) {
+                        Text(
+                            text = "Офлайн — данные из локального кэша",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        )
+                    }
                     InputArea(
                         input = inputText,
                         onInputChange = { inputText = it },

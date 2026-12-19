@@ -1,14 +1,20 @@
 package soft.eac.agentsclient.data.repo
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import soft.eac.agentsclient.data.cache.AppDataCache
 import soft.eac.agentsclient.data.model.AgentInfo
 import soft.eac.agentsclient.data.model.ArchiveState
 import soft.eac.agentsclient.data.model.ChatMessage
@@ -79,7 +85,12 @@ class AppStateStore(
     private val wsSender: WsSender,
     private val scope: CoroutineScope,
     /** Порт стримера сообщений; по умолчанию — реальная [MessageStreamer]. В тестах — фейк. */
-    streamer: MessageSink = MessageStreamer()
+    streamer: MessageSink = MessageStreamer(),
+    /**
+     * Офлайн-кэш чатов (фидбек владельца 19 дек); null = кэш выключен (тесты/превью).
+     * Проводка — [wireOfflineCache] в init.
+     */
+    private val dataCache: AppDataCache? = null,
 ) {
 
     // ---------- Состояние: репозитории ----------
@@ -505,5 +516,65 @@ class AppStateStore(
      */
     fun setPlanStepStatus(ctxId: String, stepId: String, status: StepStatus) {
         scope.launch { plansRepo.setStepStatusOptimistic(ctxId, stepId, status) }
+    }
+
+    // ---------- Офлайн-кэш (проводка в конце объявления класса: все flow инициализированы,
+    // даже при Unconfined-скоупе тестов лавн-тела читают потоки синхронно) ----------
+
+    init {
+        dataCache?.let { wireOfflineCache(it) }
+    }
+
+    // ---------- Офлайн-кэш: восстановление + персист ----------
+
+    /**
+     * Проводка [AppDataCache] (фидбек владельца 19 дек — офлайн-режим):
+     * 1. холодный старт: если список контекстов пуст — заполнить из кэша и восстановить
+     *    последний чат с его историей («история видна, потому что пользователь хоть раз заходил»:
+     *    история в кэше сохраняется только для заходившихся контекстов);
+     * 2. персист контекстов: живой WS `contexts` безусловно перезапишет состояние актуальными
+     *    данными; пустой список в кэш НЕ пишем (защита от затирания при гонке);
+     * 3. персист истории активного чата: combine(activeCtxId, messages) + distinctUntilChanged
+     *    + debounce(800мс) — стриминг не бьёт по диску; дроп дребезга некритичен,
+     *    следующее значение перезапишет файл.
+     */
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+    private fun wireOfflineCache(cache: AppDataCache) {
+        scope.launch {
+            val cached = cache.loadContexts()
+            // Живой WS мог успеть прислать contexts раньше — тогда кэш не нужен.
+            if (_contexts.value.isEmpty() && !cached.isNullOrEmpty()) {
+                _contexts.value = cached
+                restoreLastChat(cache, cached)
+            }
+        }
+        scope.launch {
+            contexts.collect { list -> if (list.isNotEmpty()) cache.saveContexts(list) }
+        }
+        scope.launch {
+            combine(activeCtxId, messages) { id, msgs -> id to msgs }
+                .distinctUntilChanged()
+                .debounce(MESSAGES_SAVE_DEBOUNCE_MS)
+                .collect { (id, msgs) ->
+                    if (id != null) {
+                        cache.saveMessages(id, msgs)
+                        cache.saveLastCtxId(id)
+                    }
+                }
+        }
+    }
+
+    /** Восстановить последний чат из кэша: active + история (только если активного ещё нет). */
+    private suspend fun restoreLastChat(cache: AppDataCache, contexts: List<ContextMeta>) {
+        if (_activeCtxId.value != null) return
+        val lastId = cache.loadLastCtxId() ?: return
+        val meta = contexts.firstOrNull { it.id == lastId } ?: return
+        setActiveCtx(meta)
+        streamer.replaceMessages(cache.loadMessages(lastId) ?: emptyList())
+    }
+
+    internal companion object {
+        /** Дребезг записи истории активного чата в кэш (мс; вне main-потока — IO-dispatcher кэша). */
+        internal const val MESSAGES_SAVE_DEBOUNCE_MS = 800L
     }
 }

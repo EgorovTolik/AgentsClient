@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,6 +65,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import soft.eac.agentsclient.data.cache.AppDataCache
 import soft.eac.agentsclient.data.net.ApiError
 import soft.eac.agentsclient.data.net.MultiagentsApi
 import soft.eac.agentsclient.data.net.RestClient
@@ -126,6 +128,11 @@ fun AppRoot(
     // Скоуп wiring-callback'ов фабрики (персист ротированного токена, сигнал reject'а).
     val wiringScope = rememberCoroutineScope()
 
+    // Офлайн-кэш чатов (фидбек владельца 19 дек): файлы в filesDir приложения;
+    // один экземпляр на композицию, фабрика прокидывает его в AppStateStore.
+    val appContext = LocalContext.current.applicationContext
+    val appDataCache = remember { AppDataCache(appContext.filesDir) }
+
     val viewModel: AppViewModel = remember(serverUrl, token) {
         ViewModelProvider(
             viewModelStoreOwner.viewModelStore,
@@ -134,6 +141,7 @@ fun AppRoot(
                 token = token,
                 persistToken = { fresh -> wiringScope.launch { settingsRepo.save(serverUrl, fresh) } },
                 onTokenRejected = { wiringScope.launch { authRejected = true } },
+                dataCache = appDataCache,
             ),
         )[AppViewModel::class.java]
     }
@@ -433,6 +441,11 @@ fun createAppViewModelFactory(
     persistToken: (String) -> Unit = {},
     /** Токен отклонён сервером (bootstrap 401) — показать экран подключения с ошибкой. */
     onTokenRejected: () -> Unit = {},
+    /**
+     * Офлайн-кэш чатов (фидбек владельца 19 дек): прокидывается в AppStateStore
+     * (восстановление холодного старта + персист). null — кэш выключен (тесты/превью).
+     */
+    dataCache: AppDataCache? = null,
 ): ViewModelProvider.Factory {
     // Актуальные креды: провайдеры читают holder, reauth-хук пишет свежий токен.
     val creds = java.util.concurrent.atomic.AtomicReference(ServerCredentials(serverUrl, token))
@@ -486,6 +499,7 @@ fun createAppViewModelFactory(
                     SendOutcome(delivered = r.delivered, evictedOlder = r.evictedOlder)
                 },
                 scope = scope,
+                dataCache = dataCache,
             )
             val bridge = WsClientBridge(ws, scope)
             val vm = AppViewModel(

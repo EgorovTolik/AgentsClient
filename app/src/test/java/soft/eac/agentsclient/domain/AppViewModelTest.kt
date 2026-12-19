@@ -10,8 +10,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -38,13 +40,14 @@ class AppViewModelTest {
     private lateinit var port: FakePort
     private lateinit var store: AppStateStore
     private lateinit var vm: AppViewModel
+    private lateinit var api: MultiagentsApi
 
     @Before
     fun setUp() {
         scope = CoroutineScope(Dispatchers.Unconfined)
         port = FakePort()
         // REST-порт никуда не ведёт; contextMessages/contextSizes здесь не используются.
-        val api = MultiagentsApi(RestClient({ "http://127.0.0.1:9" }, { null }))
+        api = MultiagentsApi(RestClient({ "http://127.0.0.1:9" }, { null }))
         store = AppStateStore(api, WsSender { msg -> port.send(msg); SendOutcome(delivered = true) }, scope)
         vm = AppViewModel(store, port, api, scope)
     }
@@ -190,9 +193,68 @@ class AppViewModelTest {
         assertTrue(port.sent.isEmpty())
     }
 
+    // ---------- офлайн-тосты соединения (фидбек 19 дек) ----------
+
+    @Test
+    fun `DOWN-тост ровно один на офлайн-эпизод, UP при восстановлении`() = runBlocking {
+        val port2 = FakePort(initial = WsConnState.CONNECTED)
+        val vm2 = AppViewModel(store, port2, api, scope)
+        val toasts = collectToasts(vm2)
+
+        // Первый DISCONNECTED (после CONNECTED) — тост «вниз».
+        port2.setConnection(WsConnState.DISCONNECTED)
+        assertTrue(awaitUntil { toasts.contains(AppViewModel.NOTICE_SERVER_DOWN) })
+
+        // Backoff-цикл: CONNECTING→DISCONNECTED ещё раз — повторного «вниз» нет (флаг).
+        port2.setConnection(WsConnState.CONNECTING)
+        port2.setConnection(WsConnState.DISCONNECTED)
+        delay(50)
+        assertEquals(1, toasts.count { it == AppViewModel.NOTICE_SERVER_DOWN })
+
+        // CONNECTED — флаг сброшен + тост «вверх».
+        port2.setConnection(WsConnState.CONNECTED)
+        assertTrue(awaitUntil { toasts.contains(AppViewModel.NOTICE_SERVER_UP) })
+
+        // Новый офлайн-эпизод — снова «вниз».
+        port2.setConnection(WsConnState.DISCONNECTED)
+        assertTrue(awaitUntil { toasts.count { it == AppViewModel.NOTICE_SERVER_DOWN } == 2 })
+    }
+
+    @Test
+    fun `холодный старт офлайн (первый DISCONNECTED без CONNECTED) тоже показывает тост`() = runBlocking {
+        // Продакшен-раскладка: WsClient стартует в CONNECTING, первая попытка падает → DISCONNECTED
+        // (CONNECTED не было — тост всё равно показывается, см. onWsConnectionState).
+        val port2 = FakePort(initial = WsConnState.CONNECTING)
+        val vm2 = AppViewModel(store, port2, api, scope)
+        val toasts = collectToasts(vm2)
+        port2.setConnection(WsConnState.DISCONNECTED)
+        assertTrue(awaitUntil { toasts.contains(AppViewModel.NOTICE_SERVER_DOWN) })
+    }
+
+    @Test
+    fun `CONNECTED на старте не показывает UP без предшествующего DOWN`() = runBlocking {
+        val port2 = FakePort(initial = WsConnState.CONNECTED)
+        val vm2 = AppViewModel(store, port2, api, scope)
+        val toasts = collectToasts(vm2)
+        delay(50)
+        assertTrue(toasts.isEmpty())
+    }
+
+    /**
+     * Подписка на тосты VM до первых событий теста: SharedFlow(replay=0) без подписчика
+     * молча дропает tryEmit; yield() регистрирует коллектора на event-loop'е runBlocking.
+     */
+    private suspend fun collectToasts(vm: AppViewModel): List<String> {
+        val sink = mutableListOf<String>()
+        // Unconfined-скоуп теста: коллектор регистрируется синхронно на лавн-е.
+        scope.launch { vm.notices.collect { sink += it } }
+        yield()
+        return sink
+    }
+
     // ---------- фейковый порт ----------
 
-    private class FakePort : WsClientPort {
+    private class FakePort(initial: WsConnState = WsConnState.CONNECTED) : WsClientPort {
         val sent = mutableListOf<CliMsg>()
 
         private val _incoming = MutableSharedFlow<ServerMsg>(extraBufferCapacity = 64)
@@ -201,8 +263,12 @@ class AppViewModelTest {
         private val _reconnectEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
         override val reconnectEvents: SharedFlow<Unit> = _reconnectEvents.asSharedFlow()
 
-        private val _connection = MutableStateFlow(WsConnState.CONNECTED)
+        private val _connection = MutableStateFlow(initial)
         override val connection: StateFlow<WsConnState> = _connection.asStateFlow()
+
+        fun setConnection(state: WsConnState) {
+            _connection.value = state
+        }
 
         override fun send(msg: CliMsg): WsSendResult {
             sent += msg
