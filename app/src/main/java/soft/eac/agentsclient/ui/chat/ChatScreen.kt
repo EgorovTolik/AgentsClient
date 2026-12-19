@@ -136,9 +136,7 @@ fun ChatScreen(
     val agents by viewModel.agents.collectAsStateWithLifecycle()
     val runnings by viewModel.runnings.collectAsStateWithLifecycle()
     val waitingAgents by viewModel.waitingAgents.collectAsStateWithLifecycle()
-    // Баннер передачи — с окном удержания в VM (минимальное время висения,
-    // фидбек владельца 19 дек №7), а не «скоро свернулся по handoff».
-    val handoffBanner by viewModel.handoffBanner.collectAsStateWithLifecycle()
+    val pendingHandoff by viewModel.pendingHandoff.collectAsStateWithLifecycle()
     val recoveryCounts by viewModel.recoveryCounts.collectAsStateWithLifecycle()
     val recoveryHistories by viewModel.recoveryHistories.collectAsStateWithLifecycle()
     val plans by viewModel.plans.collectAsStateWithLifecycle()
@@ -488,7 +486,7 @@ fun ChatScreen(
                     .padding(bottom = 72.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                handoffBanner?.let { handoff ->
+                pendingHandoff?.let { handoff ->
                     HandoffPendingBanner(
                         handoff = handoff,
                         nameOf = nameOf,

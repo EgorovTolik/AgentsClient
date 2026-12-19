@@ -16,11 +16,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.time.TimeSource
 import kotlinx.serialization.json.JsonObject
 import soft.eac.agentsclient.data.model.AgentDetail
 import soft.eac.agentsclient.data.model.ChatMessage
-import soft.eac.agentsclient.data.model.Handoff
 import soft.eac.agentsclient.data.model.CliMsg
 import soft.eac.agentsclient.data.model.ContextInfo
 import soft.eac.agentsclient.data.model.CreateSkillBody
@@ -90,11 +88,6 @@ class AppViewModel(
      * и пересобирает WS-сессию под новый адрес. По умолчанию — no-op (тесты/превью).
      */
     private val credentialsSink: (url: String, token: String) -> Unit = { _, _ -> },
-    /**
-     * Минимальное висение amber-баннера handoff_pending (фидбек владельца 19 дек №7).
-     * Инъектируемо для JVM-теста окна удержания (короткий отрезок вместо 12с).
-     */
-    private val handoffBannerMinVisibleMs: Long = HANDOFF_BANNER_MIN_VISIBLE_MS,
 ) : ViewModel() {
 
     companion object {
@@ -112,14 +105,6 @@ class AppViewModel(
         /** Тосты офлайн-режима (фидбек владельца 19 дек: сервер недоступен). */
         internal const val NOTICE_SERVER_DOWN = "Сервер недоступен — показаны офлайн-данные"
         internal const val NOTICE_SERVER_UP = "Соединение с сервером восстановлено"
-
-        /**
-         * Минимальное время висения amber-баннера handoff_pending (фидбек владельца
-         * 19 дек №7: сервер гасит pending сразу по завершении хода — форма исчезала
-         * раньше, чем её можно прочитать; просил «в 4 раза дольше», у баннера всё
-         * равно есть кнопка досрочного закрытия).
-         */
-        internal const val HANDOFF_BANNER_MIN_VISIBLE_MS = 12_000L
     }
 
     /** Скоуп подписок: переданный (тесты — Unconfined) или viewModelScope (продакшен). */
@@ -139,17 +124,6 @@ class AppViewModel(
     val pendingHandoff get() = store.pendingHandoff
     val recoveryCounts get() = store.recoveryCounts
     val recoveryHistories get() = store.recoveryHistories
-
-    /**
-     * Баннер передачи с окном удержания: [store.pendingHandoff] + минимальное время
-     * висения [HANDOFF_BANNER_MIN_VISIBLE_MS]. Досрочная отмена пользователем и
-     * смена контекста гасят баннер мгновенно.
-     */
-    private val _handoffBanner = MutableStateFlow<Handoff?>(null)
-    val handoffBanner: StateFlow<Handoff?> = _handoffBanner.asStateFlow()
-
-    private var hideHandoffJob: Job? = null
-    private var handoffShownAt: TimeSource.Monotonic.ValueTimeMark? = null
     val plans get() = store.plans
     val archiveStatuses get() = store.archiveStatuses
     val errors get() = store.errors
@@ -194,22 +168,6 @@ class AppViewModel(
                 watchdogJob?.cancel()
                 watchdogJob = null
                 _sentState.value = SentState.IDLE
-            }
-        }
-        // Баннер handoff: новая передача — показать и засечь время; серверный сброс
-        // (handoff / handoff_cancelled) — не гасить раньше минимума; смена контекста —
-        // скрыть немедленно (баннер принадлежит контексту).
-        scope.launch { store.activeCtxId.collect { hideHandoffBannerNow() } }
-        scope.launch {
-            store.pendingHandoff.collect { h ->
-                if (h != null) {
-                    hideHandoffJob?.cancel()
-                    hideHandoffJob = null
-                    handoffShownAt = TimeSource.Monotonic.markNow()
-                    _handoffBanner.value = h
-                } else if (_handoffBanner.value != null) {
-                    scheduleHandoffBannerHide()
-                }
             }
         }
     }
@@ -364,31 +322,7 @@ class AppViewModel(
 
     /** Отменить подтверждаемую передачу активного контекста (cancel_handoff). */
     fun cancelPendingHandoff() {
-        // Кнопка «✕ Отменить» — досрочное закрытие: баннер гасим сразу, не ждём окна.
-        hideHandoffBannerNow()
         store.activeCtxId.value?.let { ws.send(CliMsg.CancelHandoff(it)) }
-    }
-
-    /** Скрыть баннер handoff немедленно (смена контекста / отмена пользователем). */
-    private fun hideHandoffBannerNow() {
-        hideHandoffJob?.cancel()
-        hideHandoffJob = null
-        handoffShownAt = null
-        _handoffBanner.value = null
-    }
-
-    /** Сервер снял pending — дотянуть висение до минимума [HANDOFF_BANNER_MIN_VISIBLE_MS]. */
-    private fun scheduleHandoffBannerHide() {
-        val shownAt = handoffShownAt ?: run { _handoffBanner.value = null; return }
-        val remainingMs = (handoffBannerMinVisibleMs - shownAt.elapsedNow().inWholeMilliseconds)
-            .coerceAtLeast(0L)
-        hideHandoffJob?.cancel()
-        hideHandoffJob = scope.launch {
-            delay(remainingMs)
-            // Новая передача за время ожидания перекрывается своим collect'ом.
-            _handoffBanner.value = null
-            handoffShownAt = null
-        }
     }
 
     // ---------- Планы (WP-3.1) ----------
