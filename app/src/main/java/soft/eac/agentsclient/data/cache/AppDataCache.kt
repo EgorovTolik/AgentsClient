@@ -146,14 +146,19 @@ class AppDataCache(
     private fun atomicWriteText(target: File, text: String) {
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, "${target.name}.${java.util.UUID.randomUUID()}.tmp")
-        tmp.writeText(text)
         try {
+            tmp.writeText(text)
             Files.move(
                 tmp.toPath(), target.toPath(),
                 StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE,
             )
         } catch (_: AtomicMoveNotSupportedException) {
             Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            // После успешного move файла нет; при исключении writeText/move удаляем сироту
+            // (ревью 46403d2, N-1): раньше общий tmp перезаписывался фейлами, теперь имя
+            // уникальное — без очистки каждая упавшая запись оставляла бы файл навсегда.
+            if (tmp.exists()) runCatching { tmp.delete() }
         }
     }
 }
