@@ -123,4 +123,30 @@ class ServerFilesTest {
         assertFalse(isApkUrl("http://h/api/files?path=my.apkx"))
         assertFalse(isApkUrl("http://h/api/files?path=apk-notes"))
     }
+
+    // ---------- isMarkdownFilename: триггер md-переключателя в TEXT-превью ----------
+
+    @Test
+    fun `isMarkdownFilename — md и markdown в любом регистре`() {
+        assertTrue(isMarkdownFilename("readme.md"))
+        assertTrue(isMarkdownFilename("README.MD"))
+        assertTrue(isMarkdownFilename("notes.markdown"))
+        assertTrue(isMarkdownFilename("Notes.MARKDOWN"))
+        // Из ссылки viewer'а (percent-decode уже внутри filenameFromServerFileUrl).
+        assertTrue(isMarkdownFilename(filenameFromServerFileUrl("http://h/api/files?path=docs%2FREADME.md")))
+    }
+
+    @Test
+    fun `isMarkdownFilename — прочие расширения и краевые случаи дают false`() {
+        assertFalse(isMarkdownFilename("a.txt"))
+        // .mdx НЕ входит — другой формат.
+        assertFalse(isMarkdownFilename("readme.mdx"))
+        // Хвостовая точка — пустое расширение.
+        assertFalse(isMarkdownFilename("file.md."))
+        // Без расширения / dotfile — ведущая точка часть имени.
+        assertFalse(isMarkdownFilename("noext"))
+        assertFalse(isMarkdownFilename(".bashrc"))
+        assertFalse(isMarkdownFilename(".md"))
+        assertFalse(isMarkdownFilename(""))
+    }
 }

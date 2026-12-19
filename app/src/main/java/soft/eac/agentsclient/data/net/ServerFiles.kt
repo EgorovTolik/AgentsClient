@@ -102,6 +102,26 @@ internal fun isApkUrl(url: String): Boolean {
 }
 
 /**
+ * Расширения markdown для текстового превью (фича владельца 19 дек: переключение
+ * текст ↔ форматированный вид в [soft.eac.agentsclient.ui.files.ServerFileViewer]).
+ * `.mdx` сознательно НЕ включён — другой формат. Единый источник для UI-детекта.
+ */
+internal val SERVER_MARKDOWN_EXTENSIONS = setOf("md", "markdown")
+
+/**
+ * Имя файла — markdown: последний сегмент после '.' входит в [SERVER_MARKDOWN_EXTENSIONS]
+ * в любом регистре ("README.MD" → true). Имена без расширения, dotfile'ы (".bashrc",
+ * ".md": ведущая точка — часть имени) и хвостовая точка ("file.md." → пустое расширение)
+ * markdown не считаются — по sanitize-семантике [filenameFromServerFileUrl] /
+ * [galleryImageTarget]. Чистая JVM-функция — покрыта unit-тестами.
+ */
+fun isMarkdownFilename(name: String): Boolean {
+    val dot = name.lastIndexOf('.')
+    if (dot <= 0 || dot >= name.lastIndex) return false
+    return name.substring(dot + 1).lowercase() in SERVER_MARKDOWN_EXTENSIONS
+}
+
+/**
  * Короткий детерминированный хэш URL: первые 6 hex-символов SHA-256 от UTF-8 байтов ссылки.
  * Суффикс кэш-имени OTHER-просмотра ([serverFileCacheFilename]): одно и то же имя файла из
  * разных чатов (a/b.txt vs c/b.txt) больше не перезаписывает кэш чужого просмотра, а один

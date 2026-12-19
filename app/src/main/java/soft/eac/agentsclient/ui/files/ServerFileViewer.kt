@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -49,8 +50,10 @@ import soft.eac.agentsclient.data.net.decodeServerFileText
 import soft.eac.agentsclient.data.net.describeError
 import soft.eac.agentsclient.data.net.filenameFromServerFileUrl
 import soft.eac.agentsclient.data.net.isApkUrl
+import soft.eac.agentsclient.data.net.isMarkdownFilename
 import soft.eac.agentsclient.data.net.mimeTypeForFilename
 import soft.eac.agentsclient.data.net.serverFileCacheFilename
+import soft.eac.agentsclient.ui.chat.MarkdownText
 import soft.eac.agentsclient.ui.chat.rows.ServerFileType
 import soft.eac.agentsclient.ui.chat.rows.classifyServerFile
 import soft.eac.agentsclient.ui.chat.rows.isMonospaceServerFile
@@ -109,6 +112,11 @@ fun ServerFileViewer(
     // Имя файла видно в топбаре сразу (до готовности байтов) — из самой ссылки.
     val filename = remember(url) { filenameFromServerFileUrl(url) }
     val fileType = remember(url) { classifyServerFile(url) }
+    // md-превью (фича владельца 19 дек): переключатель сырой текст ↔ форматированный вид.
+    val isMarkdown = remember(filename) { isMarkdownFilename(filename) }
+    // Состояние рендера — по ключу url: при смене файла переключатель сбрасывается
+    // в текстовый режим.
+    var rendered by remember(url) { mutableStateOf(false) }
     var reloadTick by remember(url) { mutableStateOf(0) }
     var state by remember(url) { mutableStateOf<ViewerState>(ViewerState.Loading) }
 
@@ -128,13 +136,37 @@ fun ServerFileViewer(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(modifier = Modifier.fillMaxSize()) {
+            // Кнопка переключения имеет смысл только для md и только когда текст загружен
+            // (в Loading/Error переключать нечего).
+            val showRenderToggle = isMarkdown && fileType != ServerFileType.OTHER &&
+                state is ViewerState.Ready
             Scaffold(
                 topBar = {
                     TopAppBar(
-                        title = { Text(filename, maxLines = 1, softWrap = false) },
+                        title = {
+                            // TopAppBar MeasurePolicy сам ограничивает title слот шириной
+                            // «total − navigationIcon − actions» (verified в 1.4.0), поэтому
+                            // достаточно maxLines + ellipsis: длинное имя ужимается точием,
+                            // панель переключателя справа не перекрывается.
+                            Text(
+                                text = filename,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                         navigationIcon = {
                             IconButton(onClick = onClose) {
                                 Icon(Icons.Filled.Close, contentDescription = "Закрыть просмотр")
+                            }
+                        },
+                        actions = {
+                            if (showRenderToggle) {
+                                TextButton(
+                                    onClick = { rendered = !rendered },
+                                ) {
+                                    Text(if (rendered) "Текст" else "Формат")
+                                }
                             }
                         },
                     )
@@ -175,7 +207,7 @@ fun ServerFileViewer(
 
                         else -> {
                             val file = (state as ViewerState.Ready).file
-                            TextContent(url = url, file = file)
+                            TextContent(url = url, file = file, rendered = rendered)
                         }
                     }
                 }
@@ -186,11 +218,13 @@ fun ServerFileViewer(
 
 /**
  * TEXT: декодирование байтов ([decodeServerFileText]: UTF-8, fallback windows-1251) +
- * прокручиваемый SelectionContainer. Кодовые расширения — FontFamily.Monospace; обрезка
- * длинных файлов по [MAX_TEXT_CHARS] с поясняющей подписью.
+ * прокручиваемый контейнер. Два режима (фича владельца 19 дек): текстовый — SelectionContainer,
+ * кодовые расширения — FontFamily.Monospace; рендер — [MarkdownText] без SelectionContainer
+ * (копипаст markdown не первичен). Обрезка длинных файлов по [MAX_TEXT_CHARS] применяется
+ * к строке ДО рендера; поясняющая подпись «обрезано» — только в текстовом режиме.
  */
 @Composable
-private fun TextContent(url: String, file: ServerFileDownload) {
+private fun TextContent(url: String, file: ServerFileDownload, rendered: Boolean) {
     val fullText = remember(file.bytes) { decodeServerFileText(file.bytes) }
     val truncated = fullText.length > MAX_TEXT_CHARS
     // Обрезка могла разрезать surrogate pair: если последний символ — high surrogate,
@@ -206,7 +240,7 @@ private fun TextContent(url: String, file: ServerFileDownload) {
     val fontFamily = remember(url) { if (isMonospaceServerFile(url)) FontFamily.Monospace else FontFamily.Default }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        if (truncated) {
+        if (truncated && !rendered) {
             Text(
                 text = "Файл длинный — показаны первые $MAX_TEXT_CHARS символов",
                 style = MaterialTheme.typography.labelSmall,
@@ -221,12 +255,17 @@ private fun TextContent(url: String, file: ServerFileDownload) {
                 // Выделение текста в SelectionContainer не должно конфликтовать с прокруткой.
                 .selectableGroup(),
         ) {
-            SelectionContainer {
-                Text(
-                    text = shown,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = fontFamily),
-                    modifier = Modifier.padding(16.dp),
-                )
+            if (rendered) {
+                // Форматированный вид: тот же обрезанный текст, без выделения.
+                MarkdownText(text = shown, modifier = Modifier.padding(16.dp))
+            } else {
+                SelectionContainer {
+                    Text(
+                        text = shown,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = fontFamily),
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
             }
         }
     }
