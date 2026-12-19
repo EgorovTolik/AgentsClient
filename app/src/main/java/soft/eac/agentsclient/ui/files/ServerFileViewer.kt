@@ -117,7 +117,7 @@ fun ServerFileViewer(
     // Состояние рендера — по ключу url: md-файлы открываются сразу в форматированном
     // режиме (фича владельца 19 дек: переключатель активен, кнопка показывает «Текст»),
     // не-md файлы остаются в текстовом режиме.
-    var rendered by remember(url) { mutableStateOf(isMarkdownFilename(filename)) }
+    var rendered by remember(url) { mutableStateOf(isMarkdown) }
     var reloadTick by remember(url) { mutableStateOf(0) }
     var state by remember(url) { mutableStateOf<ViewerState>(ViewerState.Loading) }
 
