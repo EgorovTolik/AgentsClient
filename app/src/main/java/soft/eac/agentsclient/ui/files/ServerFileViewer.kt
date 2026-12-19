@@ -2,7 +2,6 @@ package soft.eac.agentsclient.ui.files
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.webkit.MimeTypeMap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +45,7 @@ import soft.eac.agentsclient.data.net.ServerFileDownload
 import soft.eac.agentsclient.data.net.decodeServerFileText
 import soft.eac.agentsclient.data.net.describeError
 import soft.eac.agentsclient.data.net.filenameFromServerFileUrl
+import soft.eac.agentsclient.data.net.mimeTypeForFilename
 import soft.eac.agentsclient.data.net.serverFileCacheFilename
 import soft.eac.agentsclient.ui.chat.rows.ServerFileType
 import soft.eac.agentsclient.ui.chat.rows.classifyServerFile
@@ -304,16 +304,9 @@ private fun openInSystemViewer(
 
     val authority = "${context.packageName}.fileprovider"
     val uri = FileProvider.getUriForFile(context, authority, target)
-    val mime = mimeTypeFor(target.name)
+    val mime = mimeTypeForFilename(target.name)
     val intent = Intent(Intent.ACTION_VIEW)
         .setDataAndType(uri, mime)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(intent)
-}
-
-/** MIME по расширению файла (MimeTypeMap; фолбэк application/octet-stream для неизвестных). */
-private fun mimeTypeFor(filename: String): String {
-    val ext = filename.substringAfterLast('.', "")
-    val guessed = ext.lowercase().let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }
-    return guessed ?: "application/octet-stream"
 }

@@ -1,5 +1,6 @@
 package soft.eac.agentsclient.ui.chat.rows
 
+import soft.eac.agentsclient.data.net.SERVER_IMAGE_EXTENSIONS
 import soft.eac.agentsclient.data.net.serverFileQueryPath
 
 /**
@@ -44,11 +45,6 @@ fun serverFileExtension(url: String): String {
     return name.substring(dot + 1).lowercase()
 }
 
-/** Картинки — открываем существующим lightbox (не грузим байты лишний раз). */
-private val IMAGE_EXTENSIONS = setOf(
-    "png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif", "avif",
-)
-
 /** Текстовые форматы — предпросмотр символов в оверлее (файлы БЕЗ расширения НЕ сюда). */
 private val TEXT_EXTENSIONS = setOf(
     "txt", "md", "markdown", "json", "csv", "tsv", "log", "xml",
@@ -66,7 +62,7 @@ private val CODE_EXTENSIONS = TEXT_EXTENSIONS - setOf("txt", "md", "markdown", "
 fun classifyServerFile(url: String): ServerFileType {
     val ext = serverFileExtension(url)
     return when {
-        ext in IMAGE_EXTENSIONS -> ServerFileType.IMAGE
+        ext in SERVER_IMAGE_EXTENSIONS -> ServerFileType.IMAGE
         ext in TEXT_EXTENSIONS -> ServerFileType.TEXT
         else -> ServerFileType.OTHER
     }

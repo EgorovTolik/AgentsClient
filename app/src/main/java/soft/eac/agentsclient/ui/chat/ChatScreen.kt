@@ -85,19 +85,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import android.Manifest
 import android.content.ClipData
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import soft.eac.agentsclient.data.media.GallerySaver
 import soft.eac.agentsclient.data.model.Handoff
 import soft.eac.agentsclient.data.model.Plan
 import soft.eac.agentsclient.data.net.AuthTokenHolder
+import soft.eac.agentsclient.data.net.FileTooLargeException
 import soft.eac.agentsclient.data.net.RestClient
+import soft.eac.agentsclient.data.net.describeError
+import soft.eac.agentsclient.data.net.galleryImageTarget
 import soft.eac.agentsclient.data.repo.DECISION_TEXTS
 import soft.eac.agentsclient.data.repo.PlanUtils
 import soft.eac.agentsclient.data.repo.RecoveryEntry
@@ -112,6 +124,7 @@ import soft.eac.agentsclient.ui.chat.rows.ServerFileType
 import soft.eac.agentsclient.ui.chat.rows.buildChatListItems
 import soft.eac.agentsclient.ui.chat.rows.buildChatRows
 import soft.eac.agentsclient.ui.chat.rows.classifyServerFile
+import soft.eac.agentsclient.ui.chat.rows.isServerFileUrl
 import soft.eac.agentsclient.ui.files.ServerFileViewer
 import soft.eac.agentsclient.ui.plans.PlanEditorModal
 import soft.eac.agentsclient.ui.theme.LocalSemanticColors
@@ -187,6 +200,54 @@ fun ChatScreen(
         baseUrlProvider = { AuthTokenHolder.serverOrigin?.toString().orEmpty() },
         tokenProvider = { AuthTokenHolder.token.ifBlank { null } },
     ) } }
+
+    // Сохранение картинки lightbox в системную галерею (фича владельца 19 дек):
+    // кнопка Download в ImageViewer → скачивание через тот же filesRest (X-Token,
+    // origin-guard) → MediaStore. Состояние показывает viewer (индикатор/подпись).
+    val galleryContext = LocalContext.current
+    var gallerySaveUi by remember { mutableStateOf<GallerySaveUi>(GallerySaveUi.Idle) }
+    // URL на повторный запуск после выдачи пермиссии WRITE_EXTERNAL_STORAGE (API 28).
+    var galleryRetryUrl by remember { mutableStateOf<String?>(null) }
+
+    fun runGallerySave(url: String) {
+        listScope.launch {
+            gallerySaveUi = GallerySaveUi.Saving
+            try {
+                val file = filesRest.downloadFile(url)
+                val target = galleryImageTarget(file.filename)
+                GallerySaver.saveImageToGallery(galleryContext, file.bytes, target.filename, target.mimeType)
+                gallerySaveUi = GallerySaveUi.Saved
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Сеть/большой файл — человекочитаемый текст в оверлей viewer'а.
+                gallerySaveUi = GallerySaveUi.Error(
+                    if (e is FileTooLargeException) {
+                        "Изображение слишком большое для сохранения в галерею"
+                    } else {
+                        describeError(e)
+                    },
+                )
+            }
+        }
+    }
+
+    // API 28: прямая запись в Pictures требует runtime-пермиссию (API 29+ — scoped storage).
+    val galleryPermissionLauncher = rememberLauncherForActivityResult(RequestPermission()) { granted ->
+        val retryUrl = galleryRetryUrl
+        galleryRetryUrl = null
+        if (granted && retryUrl != null) {
+            runGallerySave(retryUrl)
+        } else {
+            gallerySaveUi = GallerySaveUi.Error("Нет разрешения на запись в галерею")
+        }
+    }
+
+    /** Открыть lightbox с сбросом состояния прошлого сохранения (подпись не «залипает»). */
+    fun openImageViewer(url: String) {
+        gallerySaveUi = GallerySaveUi.Idle
+        viewerUrl = url
+    }
 
     val nameOf: (String?) -> String = { id ->
         agents.firstOrNull { it.id == id }?.name ?: (id ?: "—")
@@ -307,10 +368,10 @@ fun ChatScreen(
     // ДО открытия — IMAGE идёт в тот же lightbox (никакой двойной загрузки байтов,
     // ImageViewer не трогаем), TEXT/OTHER — в ServerFileViewer-оверлей.
     CompositionLocalProvider(
-        LocalChatImageTap provides { url -> viewerUrl = url },
+        LocalChatImageTap provides { url -> openImageViewer(url) },
         LocalServerFileOpen provides { url ->
             if (classifyServerFile(url) == ServerFileType.IMAGE) {
-                viewerUrl = url
+                openImageViewer(url)
             } else {
                 serverFileUrl = url
             }
@@ -558,7 +619,37 @@ fun ChatScreen(
 
     // Детальный просмотр изображения поверх чата (фидбек владельца 19 дек; web-аналог —
     // lightbox в App.tsx): отдельный контейнер поверх, зум/панорама жестами.
-    viewerUrl?.let { url -> ImageViewer(url = url, onClose = { viewerUrl = null }) }
+    // Кнопка «Сохранить в галерею» — только для серверных ссылок (isServerFileUrl:
+    // токен-гейт паритет, чужие хосты не сохраняем).
+    viewerUrl?.let { url ->
+        val canSaveGallery = isServerFileUrl(url, LocalServerBaseUrl.current)
+        ImageViewer(
+            url = url,
+            onClose = {
+                viewerUrl = null
+                gallerySaveUi = GallerySaveUi.Idle
+            },
+            canSave = canSaveGallery,
+            onSave = if (canSaveGallery) {
+                {
+                    val needsPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                        ContextCompat.checkSelfPermission(
+                            galleryContext,
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    if (needsPermission) {
+                        galleryRetryUrl = url
+                        galleryPermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    } else {
+                        runGallerySave(url)
+                    }
+                }
+            } else {
+                null
+            },
+            saveUi = gallerySaveUi,
+        )
+    }
 
     // Просмотрщик файлов сервера (TEXT/OTHER ссылки /api/files?…; фича владельца 19 дек).
     serverFileUrl?.let { url ->

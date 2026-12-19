@@ -5,6 +5,12 @@
     <!-- Сеть: подключение к серверу multiagents (WS + REST) -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Галерея: запись картинки из lightbox прямым путём на API 28 (scoped storage
+         с 29 не требует пермиссий; maxSdkVersion ограничивает видимость 28). -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
     <application
         android:name=".AgentsClientApp"
         android:allowBackup="true"

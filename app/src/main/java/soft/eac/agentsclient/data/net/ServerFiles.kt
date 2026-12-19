@@ -1,5 +1,6 @@
 package soft.eac.agentsclient.data.net
 
+import android.webkit.MimeTypeMap
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
@@ -110,6 +111,63 @@ fun decodeServerFileText(bytes: ByteArray): String {
     } catch (_: CharacterCodingException) {
         String(bytes, Charset.forName("windows-1251"))
     }
+}
+
+// ---------- Галерея: цель сохранения картинки (фича владельца 19 дек: «Сохранить в галерею») ----------
+
+/**
+ * Расширения картинок серверных ссылок — единый источник для классификации тапа
+ * ([soft.eac.agentsclient.ui.chat.rows.classifyServerFile]) и цели сохранения в галерею.
+ */
+internal val SERVER_IMAGE_EXTENSIONS = setOf(
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif", "avif",
+)
+
+/**
+ * Цель сохранения картинки в галерею: имя файла + image-MIME по расширению.
+ * Картиночное расширение (в любом регистре) — имя сохраняется как есть; расширение
+ * отсутствует/не картинкой (включая dotfile без расширения) → добавляется `.png`.
+ * Чистая JVM-функция (без MimeTypeMap — таблица известна заранее) — покрыта тестами.
+ */
+fun galleryImageTarget(filename: String): GalleryImageTarget {
+    val dot = filename.lastIndexOf('.')
+    val ext = if (dot > 0 && dot < filename.lastIndex) {
+        filename.substring(dot + 1).lowercase()
+    } else {
+        ""
+    }
+    return if (ext in SERVER_IMAGE_EXTENSIONS) {
+        GalleryImageTarget(filename, imageMimeTypeForExtension(ext))
+    } else {
+        GalleryImageTarget("$filename.png", "image/png")
+    }
+}
+
+/** Цель сохранения в галерею: итоговое имя файла и его MIME-тип. */
+data class GalleryImageTarget(val filename: String, val mimeType: String)
+
+/** Image-MIME по расширению картинки из [SERVER_IMAGE_EXTENSIONS] (чистый табличный маппинг). */
+internal fun imageMimeTypeForExtension(ext: String): String = when (ext.lowercase()) {
+    "png" -> "image/png"
+    "jpg", "jpeg" -> "image/jpeg"
+    "gif" -> "image/gif"
+    "webp" -> "image/webp"
+    "bmp" -> "image/bmp"
+    // MediaStore системно знает HEIF-семейство (heic/heif) и AVIF.
+    "heic", "heif" -> "image/heif"
+    "avif" -> "image/avif"
+    else -> "image/png"
+}
+
+/**
+ * MIME по расширению файла через системный MimeTypeMap (фолбэк application/octet-stream
+ * для неизвестных). Общий хелпер просмотра скачанных файлов ([soft.eac.agentsclient.ui.files]
+ * — FileProvider intent) и вставки в MediaStore. internal — общий UI-хелпер, не дублировать.
+ */
+internal fun mimeTypeForFilename(filename: String): String {
+    val ext = filename.substringAfterLast('.', "")
+    val guessed = ext.lowercase().let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }
+    return guessed ?: "application/octet-stream"
 }
 
 /**
