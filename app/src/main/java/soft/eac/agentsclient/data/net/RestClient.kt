@@ -41,6 +41,9 @@ internal fun defaultOkHttp(): OkHttpClient = OkHttpClient.Builder()
 /** Read-таймаут скачивания файлов (фича владельца 19 дек): файлы крупнее превью — 60s. */
 private const val FILE_DOWNLOAD_READ_TIMEOUT_SECONDS = 60L
 
+/** Буфер потокового скачивания на диск ([downloadToFile]): 64 КБ в куче независимо от размера файла. */
+private const val STREAM_COPY_BUFFER_BYTES = 64 * 1024
+
 /**
  * Базовый REST-клиент для сервера multiagents (зеркало apiFetch из web/src/api.ts).
  *
@@ -58,7 +61,7 @@ class RestClient(
     private val ok: OkHttpClient = defaultOkHttp(),
     /**
      * Лимит байтов [downloadFile] (фича владельца 19 дек: файлы по ссылкам чата).
-     * Параметр — для unit-тестов (малый лимит без 32 МБ в памяти); в проде — константа.
+     * Параметр — для unit-тестов (малый лимит без гигантских буферов в памяти); в проде — константа.
      */
     internal val downloadLimitBytes: Long = SERVER_FILE_MAX_DOWNLOAD_BYTES,
 ) {
@@ -164,6 +167,63 @@ class RestClient(
                 if (out.size() > downloadLimitBytes) throw FileTooLargeException(downloadLimitBytes)
             }
             ServerFileDownload(filenameFromServerFileUrl(absoluteUrl), out.toByteArray())
+        }
+    }
+
+    /**
+     * Скачивание файла по абсолютному URL **стримингом прямо на диск** (задача 19 дек:
+     * OTHER-файлы — apk/архивы — крупные, копить их в ByteArray рискованно на low-RAM
+     * устройствах; 73-МБ debug APK ронял просмотрщик).
+     *
+     * Гейты/шапка/401-retry идентичны [downloadFile]: origin-guard ([checkFileOriginForToken]),
+     * X-Token, один повтор при 401, !ok → ApiError, read-таймаут 60s. Тело копируется
+     * потоково (`inputStream` → `FileOutputStream`) буфером [STREAM_COPY_BUFFER_BYTES] со
+     * счётчиком байтов — в куче только буфер; превышение [downloadLimitBytes] → частичный
+     * файл удаляется и бросается [FileTooLargeException]. Любая ошибка посередине тоже
+     * убирает частичный файл (best-effort). Возвращает итоговый размер.
+     *
+     * [target] пишется с усечением (rwt) — повторная загрузка того же файла не накапливает.
+     */
+    suspend fun downloadToFile(absoluteUrl: String, target: java.io.File): Long = withContext(Dispatchers.IO) {
+        checkFileOriginForToken(absoluteUrl)
+
+        val fileClient = ok.newBuilder()
+            .readTimeout(FILE_DOWNLOAD_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+
+        var response = sendGetWith(fileClient, absoluteUrl, tokenProvider())
+        if (response.code == 401) {
+            response.close()
+            onUnauthorized?.invoke()
+            response = sendGetWith(fileClient, absoluteUrl, tokenProvider())
+        }
+
+        response.use { resp ->
+            if (!resp.isSuccessful) {
+                // Тело ошибки сервера мало (< КБ): читаем целиком для ApiError-деталей.
+                throw ApiError(resp.code, absoluteUrl, resp.body.string())
+            }
+            try {
+                val input = resp.body.byteStream()
+                target.parentFile?.mkdirs()
+                val chunk = ByteArray(STREAM_COPY_BUFFER_BYTES)
+                var total = 0L
+                java.io.FileOutputStream(target).use { out ->
+                    while (true) {
+                        val n = input.read(chunk)
+                        if (n < 0) break
+                        out.write(chunk, 0, n)
+                        total += n
+                        if (total > downloadLimitBytes) throw FileTooLargeException(downloadLimitBytes)
+                    }
+                }
+                total
+            } catch (t: Throwable) {
+                // Ошибка посередине (кап/обрыв сети/отмена) — частичный файл best-effort удаляем,
+                // чтобы «Повторить» не открывал недокачанный хвост и кэш не копит мусор.
+                runCatching { target.delete() }
+                throw t
+            }
         }
     }
 

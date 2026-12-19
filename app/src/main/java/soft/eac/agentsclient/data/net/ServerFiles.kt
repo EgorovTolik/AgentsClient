@@ -28,11 +28,16 @@ class ServerFileDownload(
     override fun hashCode(): Int = 31 * filename.hashCode() + bytes.contentHashCode()
 }
 
-/** Файл превышает hard-cap предпросмотра (>32 МБ): [RestClient.downloadFile] бросает его. */
+/** Файл превышает hard-cap загрузки ([SERVER_FILE_MAX_DOWNLOAD_BYTES]): бросает [RestClient.downloadFile]. */
 class FileTooLargeException(maxBytes: Long) : Exception("Файл слишком большой для предпросмотра (>$maxBytes байт)")
 
-/** Hard-cap чтения файла в память (потоковое чтение с лимитом; RestClient.downloadFile). */
-const val SERVER_FILE_MAX_DOWNLOAD_BYTES: Long = 32L * 1024 * 1024
+/**
+ * Hard-cap чтения файла в память ([RestClient.downloadFile]). Поднят с 32 МБ до 256 МБ
+ * по решению владельца 19 дек: реальные APK (в т.ч. debug-сборки) крупнее 32 МБ и должны
+ * скачиваться для установки через OTHER-просмотрщик. Байты живут в куче — на low-RAM
+ * устройствах крупный файл может стоить OOM; осознанный trade-off (фича sideloading).
+ */
+const val SERVER_FILE_MAX_DOWNLOAD_BYTES: Long = 256L * 1024 * 1024
 
 /**
  * Значение query-параметра `path` из ссылки /api/files?…&path=… (percent-decoded) или null,

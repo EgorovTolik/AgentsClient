@@ -659,6 +659,9 @@ fun ChatScreen(
             url = url,
             onClose = { serverFileUrl = null },
             download = { filesRest.downloadFile(it) },
+            // OTHER (apk/архивы — крупные) стримится на диск viewer'а: байты не копятся
+            // в куче, OOM на большом APK исключён (задача 19 дек).
+            downloadToDisk = { link, target -> filesRest.downloadToFile(link, target) },
         )
     }
 

@@ -7,10 +7,14 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -20,6 +24,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * origin-guard X-Token — N8-F1).
  */
 class ServerFileDownloadTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
 
     private lateinit var server: MockWebServer
 
@@ -197,5 +204,69 @@ class ServerFileDownloadTest {
         val result = client(null, limitBytes = 16)
             .downloadFile("${server.url("/")}/api/files?ctx=c1&path=edge.bin")
         assertArrayEquals(bytes, result.bytes)
+    }
+
+    // ---------- RestClient.downloadToFile (стриминг OTHER на диск, задача 19 дек про OOM) ----------
+
+    @Test
+    fun `downloadToFile — контент на диске совпадает с серверным, размер верен`() = runBlocking {
+        // Крупный бинарный «apk»-подобный контент: путь на диск идёт потоково, без кучи.
+        val bytes = ByteArray(200_000) { (it % 251).toByte() }
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(bytes)))
+        val target = File(tmp.root, "out/app-debug.apk")
+
+        val size = client("secret-token")
+            .downloadToFile("${server.url("/")}/api/files?ctx=c1&path=app-debug.apk", target)
+
+        assertEquals(bytes.size.toLong(), size)
+        assertArrayEquals(bytes, target.readBytes())
+        // Перезапись (rwt): повторная загрузка не накапливает хвост.
+        server.enqueue(MockResponse().setBody(okio.Buffer().write("x".toByteArray())))
+        val size2 = client(null).downloadToFile("${server.url("/")}/api/files?ctx=c1&path=app-debug.apk", target)
+        assertEquals(1L, size2)
+        assertEquals("x", target.readText())
+    }
+
+    @Test
+    fun `downloadToFile — превышение капа - FileTooLargeException и частичный файл удалён`() = runBlocking {
+        // Лимит 16 байт; тело 100 КБ — потоковая копия должна оборваться на cap
+        // и убрать частичный файл с диска (иначе «Повторить» открыл бы недокачанный хвост).
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(ByteArray(100_000) { 7 })))
+        val target = File(tmp.root, "out/big.bin")
+
+        try {
+            client(null, limitBytes = 16).downloadToFile(
+                "${server.url("/")}/api/files?ctx=c1&path=big.bin", target,
+            )
+            fail("ожидался FileTooLargeException")
+        } catch (e: FileTooLargeException) {
+            assertTrue(e.message!!.contains("Файл слишком большой"))
+        }
+        assertFalse(target.exists())
+    }
+
+    @Test
+    fun `downloadToFile — X-Token подставляется в заголовке`() = runBlocking {
+        server.enqueue(MockResponse().setBody(okio.Buffer().write("data".toByteArray())))
+        val target = File(tmp.root, "a.txt")
+
+        client("secret-token").downloadToFile("${server.url("/")}/api/files?ctx=c1&path=a.txt", target)
+
+        assertEquals("secret-token", server.takeRequest().getHeader("X-Token"))
+        assertEquals("data", target.readText())
+    }
+
+    @Test
+    fun `downloadToFile !ok — ApiError и файл не создаётся`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"message":"not found"}"""))
+        val target = File(tmp.root, "missing.bin")
+
+        try {
+            client(null).downloadToFile("${server.url("/")}/api/files?ctx=c1&path=missing.bin", target)
+            fail("ожидался ApiError")
+        } catch (e: ApiError) {
+            assertEquals(404, e.status)
+        }
+        assertFalse(target.exists())
     }
 }

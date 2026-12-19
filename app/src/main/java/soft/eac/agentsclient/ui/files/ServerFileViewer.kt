@@ -64,19 +64,21 @@ import java.io.File
  * (IMAGE уходит в существующий lightbox [soft.eac.agentsclient.ui.chat.ImageViewer]).
  *
  * Маршрутизация:
- * - TEXT — байты декодируются (UTF-8 с fallback windows-1251, [decodeServerFileText])
- *   и показываются в SelectionContainer
- *   (кодовые расширения — моноширинный шрифт); очень длинные файлы обрезаются
- *   по [MAX_TEXT_CHARS] с подписью;
- * - OTHER — байты сохраняются в `cacheDir/file-viewer/<имя>-<хэш-url>.<ext>`
- *   (суффикс от URL — защита от коллизий одинаковых имён между чатами, N8-F2)
- *   и открываются системным просмотрщиком через FileProvider (ACTION_VIEW + MIME + grant-read);
- *   при отсутствии обработчика — сообщение прямо в теле оверлея.
+ * - TEXT — байты скачиваются [download] ([RestClient.downloadFile], память) и показываются
+ *   в SelectionContainer (кодовые расширения — моноширинный шрифт); очень длинные файлы
+ *   обрезаются по [MAX_TEXT_CHARS] с подписью;
+ * - OTHER — **стримингом на диск** [downloadToDisk] ([RestClient.downloadToFile]:
+ *   apk/архивы крупные, копить их в ByteArray рискованно на low-RAM устройствах — OOM,
+ *   задача 19 дек) в `cacheDir/file-viewer/<имя>-<хэш-url>.<ext>` (суффикс от URL —
+ *   защита от коллизий одинаковых имён между чатами, N8-F2) и открываются системным
+ *   просмотрщиком через FileProvider (ACTION_VIEW + MIME + grant-read); при отсутствии
+ *   обработчика — сообщение прямо в теле оверлея. Повторная загрузка — перезапись (rwt).
  *
- * Загрузка — через инъектированную [download]-функцию (ChatScreen прокидывает
- * RestClient.downloadFile: сетевой слой ≠ UI). Состояния: Loading / Error (с
- * «Повторить») / CONTENT. Паттерн оверлея — как у ImageViewer: Dialog на весь экран,
- * закрытие по Back/system-back ([Dialog.onDismissRequest]) и кнопке Close.
+ * Сеть ≠ UI: обе загрузки — инъектированные лямбды (ChatScreen прокидывает
+ * RestClient.downloadFile / downloadToFile). Состояния TEXT: Loading / Error (с
+ * «Повторить») / CONTENT; состояния OTHER живёт внутри OtherFileContent.
+ * Паттерн оверлея — как у ImageViewer: Dialog на весь экран, закрытие по Back/system-back
+ * ([Dialog.onDismissRequest]) и кнопке Close.
  */
 
 /** Потолок символов текстового превью: ~1 МБ; дальше — обрезка с подписью. */
@@ -94,16 +96,25 @@ private sealed interface ViewerState {
 fun ServerFileViewer(
     url: String,
     onClose: () -> Unit,
-    /** Скачивание байтов по абсолютной ссылке (обвязка RestClient.downloadFile из ChatScreen). */
+    /** Скачивание байтов в память для TEXT-превью (обвязка RestClient.downloadFile из ChatScreen). */
     download: suspend (String) -> ServerFileDownload,
+    /**
+     * OTHER: стриминг файла в [target] на диск (обвязка RestClient.downloadToFile из
+     * ChatScreen); возвращает размер. Целевой файл строит сам viewer
+     * (`cacheDir/file-viewer/<serverFileCacheFilename(url)>`) — пересечений с кэшем нет.
+     */
+    downloadToDisk: suspend (String, File) -> Long,
 ) {
     val context = LocalContext.current
     // Имя файла видно в топбаре сразу (до готовности байтов) — из самой ссылки.
     val filename = remember(url) { filenameFromServerFileUrl(url) }
+    val fileType = remember(url) { classifyServerFile(url) }
     var reloadTick by remember(url) { mutableStateOf(0) }
     var state by remember(url) { mutableStateOf<ViewerState>(ViewerState.Loading) }
 
     LaunchedEffect(url, reloadTick) {
+        // OTHER качает и открывает OtherFileContent сам (стриминг на диск, свои состояния).
+        if (fileType == ServerFileType.OTHER) return@LaunchedEffect
         state = ViewerState.Loading
         state = try {
             ViewerState.Ready(download(url))
@@ -134,12 +145,17 @@ fun ServerFileViewer(
                         .fillMaxSize()
                         .padding(innerPadding),
                 ) {
-                    when (val s = state) {
-                        ViewerState.Loading -> {
+                    when {
+                        fileType == ServerFileType.OTHER -> {
+                            OtherFileContent(url = url, downloadToDisk = downloadToDisk)
+                        }
+
+                        state is ViewerState.Loading -> {
                             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                         }
 
-                        is ViewerState.Failed -> {
+                        state is ViewerState.Failed -> {
+                            val s = state as ViewerState.Failed
                             Column(
                                 modifier = Modifier.align(Alignment.Center).padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -157,13 +173,9 @@ fun ServerFileViewer(
                             }
                         }
 
-                        is ViewerState.Ready -> {
-                            val type = remember(s.file.filename, url) { classifyServerFile(url) }
-                            if (type == ServerFileType.OTHER) {
-                                OtherFileContent(url = url, download = s.file)
-                            } else {
-                                TextContent(url = url, file = s.file)
-                            }
+                        else -> {
+                            val file = (state as ViewerState.Ready).file
+                            TextContent(url = url, file = file)
                         }
                     }
                 }
@@ -220,62 +232,100 @@ private fun TextContent(url: String, file: ServerFileDownload) {
     }
 }
 
-/** Результат попытки системного открытия OTHER-файла. */
-private sealed interface OpenResult {
-    data object Opened : OpenResult
+/** Фазы OTHER-просмотра: стриминг на диск → открытие системным просмотрщиком. */
+private sealed interface OtherState {
+    /** Идёт потоковая закачка на диск (apk/архивы — крупные). */
+    data object Downloading : OtherState
 
-    /** Обработчика для MIME нет — сообщаем прямо в теле оверлея. */
-    data class NoHandler(val message: String) : OpenResult
+    /** Файл на диске, запущен ACTION_VIEW. */
+    data object Opened : OtherState
+
+    /**
+     * Ошибка: [message] — текст для пользователя; [fileOnDisk] — файл уже лежит в кэше
+     * (тогда «Повторить» только перезапускает открытие без перекачки, иначе — полная
+     * перезагрузка; rwt-перезапись накопления не даёт).
+     */
+    data class Failed(val message: String, val fileOnDisk: Boolean) : OtherState
 
     /**
      * Apk-ветка: тумблер «Установка неизвестных приложений» не разрешён — установщик
      * отклонил бы ACTION_VIEW ещё до запуска (E PackageUtil на эмуляторе, 19 дек).
      */
-    data object NeedsInstallPermission : OpenResult
+    data object NeedsInstallPermission : OtherState
 }
 
 /**
- * OTHER: сохранение байтов в кэш + системный просмотрщик через FileProvider.
- * Один вызов на файл (ключ — identity байтов через filename+size), результат —
- * [OpenResult]: при отсутствии обработчика показываем сообщение в CONTENT-зоне
- * (snackbar-хоста у оверлея нет — по минимально допустимому варианту ТЗ).
+ * OTHER: стриминг файла на диск + системный просмотрщик через FileProvider.
+ * Закачка — [downloadToDisk] (RestClient.downloadToFile: буфер 64 КБ в куче, cap и
+ * очистка частичного файла — на стороне сетлевого слоя; задача 19 дек про OOM на
+ * крупном APK). Один запуск на файл (ключ — url), результат — [OtherState].
  *
  * Проверка `canRequestPackageInstalls` нужна только apk-ветке: apk открывается
  * системным установщиком, который на API 26+ блокирует ACTION_VIEW без объявленной
  * отправителем пермиссии REQUEST_INSTALL_PACKAGES и выданного тумблера
  * «неизвестные приложения»; прочим OTHER-типам (архивы, документы…) она не нужна.
+ * Preflight выполняется ДО закачки — лишний трафик на гарантированно отклонённый intent.
  * Play-нюанс: публикация приложения с DECLARED этой пермиссии на Google Play требует
  * явного disclosure сценария использования — владелец sideloading'ит APK сам, поэтому
  * дичится только runtime-тумблер, без store-обязательств.
  */
 @Composable
-private fun OtherFileContent(url: String, download: ServerFileDownload) {
+private fun OtherFileContent(url: String, downloadToDisk: suspend (String, File) -> Long) {
     val context = LocalContext.current
     val isApk = remember(url) { isApkUrl(url) }
-    var openTick by remember { mutableStateOf(0) }
-    var result by remember { mutableStateOf<OpenResult?>(null) }
-    // Повторная попытка «открыть» — по тапу; старт автоматически после загрузки.
-    LaunchedEffect(url, download.filename, download.bytes.size, openTick) {
+    // Цель закачки: тот же кэш-путь, что и раньше (<cacheDir>/file-viewer/<имя>-<хэш>).
+    val target = remember(url) {
+        File(File(context.cacheDir, "file-viewer"), serverFileCacheFilename(url))
+    }
+    // Полный рестарт (закачка + открытие) vs только открытие уже скачанного файла.
+    var reloadTick by remember(url) { mutableStateOf(0) }
+    var openTick by remember(url) { mutableStateOf(0) }
+    var state by remember(url) { mutableStateOf<OtherState>(OtherState.Downloading) }
+
+    LaunchedEffect(url, reloadTick) {
         if (isApk && !context.packageManager.canRequestPackageInstalls()) {
             // Установка неизвестных приложений запрещена — intent не запускаем,
             // показываем приглашение открыть настройки; «Повторить» проверит заново
             // (тумблер мог быть выдан на экране настроек).
-            result = OpenResult.NeedsInstallPermission
+            state = OtherState.NeedsInstallPermission
             return@LaunchedEffect
         }
-        result = withContext(Dispatchers.IO) {
-            runCatching { openInSystemViewer(context, url, download) }
-                .fold(
-                    onSuccess = { OpenResult.Opened },
-                    onFailure = { t ->
-                        if (t is ActivityNotFoundException) {
-                            OpenResult.NoHandler("Нет приложения для открытия файла")
-                        } else {
-                            OpenResult.NoHandler(describeError(t))
-                        }
-                    },
-                )
+        state = OtherState.Downloading
+        try {
+            withContext(Dispatchers.IO) { downloadToDisk(url, target) }
+            state = runCatching { openInSystemViewer(context, target) }.fold(
+                onSuccess = { OtherState.Opened },
+                onFailure = { t ->
+                    if (t is ActivityNotFoundException) {
+                        OtherState.Failed("Нет приложения для открытия файла", fileOnDisk = true)
+                    } else {
+                        OtherState.Failed(describeError(t), fileOnDisk = true)
+                    }
+                },
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            // закачка оборвалась (сеть/cap/timeout) — файл удалён сетевым слоем.
+            state = OtherState.Failed(describeError(t), fileOnDisk = false)
         }
+    }
+
+    // «Повторить» без перекачки: файл уже в кэше (NoHandler-ветка) — только повторный intent.
+    LaunchedEffect(openTick) {
+        if (openTick == 0) return@LaunchedEffect
+        val s = state
+        if (s !is OtherState.Failed || !s.fileOnDisk) return@LaunchedEffect
+        state = runCatching { openInSystemViewer(context, target) }.fold(
+            onSuccess = { OtherState.Opened },
+            onFailure = { t ->
+                if (t is ActivityNotFoundException) {
+                    OtherState.Failed("Нет приложения для открытия файла", fileOnDisk = true)
+                } else {
+                    OtherState.Failed(describeError(t), fileOnDisk = true)
+                }
+            },
+        )
     }
 
     Column(
@@ -283,33 +333,35 @@ private fun OtherFileContent(url: String, download: ServerFileDownload) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        when (val r = result) {
-            null -> Text(
-                text = "Открываем файл…",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        when (val s = state) {
+            OtherState.Downloading -> {
+                CircularProgressIndicator()
+                Text(
+                    text = "Загружаем файл…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
-            OpenResult.Opened -> Text(
+            OtherState.Opened -> Text(
                 text = "Файл открыт во внешнем просмотрщике",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            is OpenResult.NoHandler -> {
+            is OtherState.Failed -> {
                 Text(
-                    text = r.message,
+                    text = s.message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                     textAlign = TextAlign.Center,
                 )
-                // Файл уже в кэше — повтор имеет смысл, если обработчик поставили.
-                TextButton(onClick = { openTick++ }) {
+                TextButton(onClick = { if (s.fileOnDisk) openTick++ else reloadTick++ }) {
                     Text("Повторить")
                 }
             }
 
-            OpenResult.NeedsInstallPermission -> {
+            OtherState.NeedsInstallPermission -> {
                 Text(
                     text = "Чтобы установить этот APK, разрешите AgentsClient " +
                         "установку неизвестных приложений",
@@ -320,8 +372,8 @@ private fun OtherFileContent(url: String, download: ServerFileDownload) {
                     Text("Открыть настройки")
                 }
                 // Вернулись с выданным тумблером — «Повторить» перезапустит проверку
-                // и, если разрешение есть, запуск установки.
-                TextButton(onClick = { openTick++ }) {
+                // и, если разрешение есть, закачку + запуск установки.
+                TextButton(onClick = { reloadTick++ }) {
                     Text("Повторить")
                 }
             }
@@ -345,21 +397,17 @@ private fun openUnknownSourcesSettings(context: Context) {
 }
 
 /**
- * Копирование байтов в `cacheDir/file-viewer/<имя>-<хэш-url>.<ext>` + ACTION_VIEW через
- * FileProvider. Суффикс [serverFileCacheFilename] защищает от коллизий одинаковых имён
- * между чатами (a/b.txt vs c/b.txt). Бросает [ActivityNotFoundException], если системного
- * обработчика для MIME нет (ловится в [OtherFileContent]).
+ * ACTION_VIEW скачанного файла через FileProvider. Цель закачки ([target], уже на диске)
+ * строится вызывающим ([OtherFileContent]: `cacheDir/file-viewer/<serverFileCacheFilename(url)>`,
+ * суффикс от URL защищает от коллизий одинаковых имён между чатами — N8-F2). Бросает
+ * [ActivityNotFoundException], если системного обработчика для MIME нет (ловится
+ * в [OtherFileContent] и показывается сообщением в теле оверлея).
  */
 @Throws(ActivityNotFoundException::class)
 private fun openInSystemViewer(
     context: android.content.Context,
-    url: String,
-    file: ServerFileDownload,
+    target: File,
 ): Unit {
-    val dir = File(context.cacheDir, "file-viewer").apply { mkdirs() }
-    val target = File(dir, serverFileCacheFilename(url))
-    target.writeBytes(file.bytes)
-
     val authority = "${context.packageName}.fileprovider"
     val uri = FileProvider.getUriForFile(context, authority, target)
     val mime = mimeTypeForFilename(target.name)
