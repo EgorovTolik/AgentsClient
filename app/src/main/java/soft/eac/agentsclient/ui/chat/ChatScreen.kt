@@ -451,16 +451,21 @@ fun ChatScreen(
                         modifier = Modifier.size(64.dp),
                     )
                     Spacer(Modifier.height(12.dp))
+                    // textAlign — выравнивание самого ТЕКСТА (перенесённые строки по
+                    // центру), а не только контейнера Column (фидбек владельца 19 дек).
                     Text(
                         text = "Начните диалог",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Выберите контекст слева или создайте новый",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))
                     TextButton(onClick = viewModel::createChat) {
