@@ -136,7 +136,9 @@ fun ChatScreen(
     val agents by viewModel.agents.collectAsStateWithLifecycle()
     val runnings by viewModel.runnings.collectAsStateWithLifecycle()
     val waitingAgents by viewModel.waitingAgents.collectAsStateWithLifecycle()
-    val pendingHandoff by viewModel.pendingHandoff.collectAsStateWithLifecycle()
+    // Баннер передачи — с окном удержания в VM (минимальное время висения,
+    // фидбек владельца 19 дек №7), а не «скоро свернулся по handoff».
+    val handoffBanner by viewModel.handoffBanner.collectAsStateWithLifecycle()
     val recoveryCounts by viewModel.recoveryCounts.collectAsStateWithLifecycle()
     val recoveryHistories by viewModel.recoveryHistories.collectAsStateWithLifecycle()
     val plans by viewModel.plans.collectAsStateWithLifecycle()
@@ -486,7 +488,7 @@ fun ChatScreen(
                     .padding(bottom = 72.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                pendingHandoff?.let { handoff ->
+                handoffBanner?.let { handoff ->
                     HandoffPendingBanner(
                         handoff = handoff,
                         nameOf = nameOf,
@@ -663,7 +665,11 @@ private fun RunningIndicator(agentName: String) {
     }
 }
 
-/** Amber-баннер подтверждаемой передачи (handoff_pending) с кнопкой отмены. */
+/**
+ * Amber-баннер подтверждаемой передачи (handoff_pending) с кнопкой отмены.
+ * Фон — ПЛОТНЫЙ (warnSolidContainer): полупрозрачный контейнер давал наложение
+ * букв через контент под баннером (фидбек владельца 19 дек №7).
+ */
 @Composable
 private fun HandoffPendingBanner(
     handoff: Handoff,
@@ -671,9 +677,10 @@ private fun HandoffPendingBanner(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val sem = LocalSemanticColors.current
     Card(
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = LocalSemanticColors.current.warnContainer),
+        colors = CardDefaults.cardColors(containerColor = sem.warnSolidContainer),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -682,12 +689,12 @@ private fun HandoffPendingBanner(
             Text(
                 text = "⏳ Передача ${nameOf(handoff.from)} → ${nameOf(handoff.to)}: ${handoff.reason}",
                 style = MaterialTheme.typography.bodySmall,
-                color = LocalSemanticColors.current.warn,
+                color = sem.warnOnSolidContainer,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onCancel) {
-                Text("✕ Отменить", color = LocalSemanticColors.current.warn)
+                Text("✕ Отменить", color = sem.warnOnSolidContainer)
             }
         }
     }

@@ -16,11 +16,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import soft.eac.agentsclient.data.model.ContextMeta
+import soft.eac.agentsclient.data.model.Handoff
 import soft.eac.agentsclient.data.model.CliMsg
 import soft.eac.agentsclient.data.model.ServerMsg
 import soft.eac.agentsclient.data.net.MultiagentsApi
@@ -155,6 +157,48 @@ class AppViewModelTest {
     fun `abortCurrentRun без активного контекста ничего не шлёт`() {
         vm.abortCurrentRun()
         assertTrue(port.sent.isEmpty())
+    }
+
+    // ---------- Баннер handoff с окном удержания (фидбек 19 дек №7) ----------
+
+    private val testHandoff = Handoff(from = "a1", to = "a2", reason = "тест", ts = 0)
+
+    private fun vmWithShortWindow(minVisibleMs: Long): AppViewModel =
+        AppViewModel(store, port, api, scope, handoffBannerMinVisibleMs = minVisibleMs)
+
+    @Test
+    fun `handoff-баннер держится минимальное время после серверного сброса`() = runBlocking {
+        activateContext()
+        val vm2 = vmWithShortWindow(400L)
+        store.onWsMessage(ServerMsg.HandoffPendingMsg(ctxId = "c1", handoff = testHandoff))
+        assertEquals(testHandoff, vm2.handoffBanner.value)
+        // Сервер снял pending почти сразу — баннер ещё виден (окно не истекло).
+        store.onWsMessage(ServerMsg.HandoffCancelledMsg(ctxId = "c1"))
+        delay(50)
+        assertEquals(testHandoff, vm2.handoffBanner.value)
+        // После истечения окна — скрыт.
+        assertTrue(awaitUntil { vm2.handoffBanner.value == null })
+    }
+
+    @Test
+    fun `отмена пользователем гасит handoff-баннер немедленно`() = runBlocking {
+        activateContext()
+        val vm2 = vmWithShortWindow(60_000L)
+        store.onWsMessage(ServerMsg.HandoffPendingMsg(ctxId = "c1", handoff = testHandoff))
+        vm2.cancelPendingHandoff()
+        assertEquals("c1", port.sent.filterIsInstance<CliMsg.CancelHandoff>().single().ctxId)
+        assertNull(vm2.handoffBanner.value)
+    }
+
+    @Test
+    fun `смена контекста гасит handoff-баннер без ожидания окна`() = runBlocking {
+        activateContext()
+        val vm2 = vmWithShortWindow(60_000L)
+        store.onWsMessage(ServerMsg.HandoffPendingMsg(ctxId = "c1", handoff = testHandoff))
+        assertNotNull(vm2.handoffBanner.value)
+        // Переключение на другой контекст — баннер принадлежит старому, скрыть сразу.
+        store.onWsMessage(ServerMsg.ContextLoadedMsg(context = ctx.copy(id = "c2"), messages = emptyList()))
+        assertNull(vm2.handoffBanner.value)
     }
 
     // ---------- runnings через стор ----------

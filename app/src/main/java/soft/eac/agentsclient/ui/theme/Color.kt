@@ -55,6 +55,11 @@ data class SemanticColors(
     val warn: Color,
     /** amber-500/10 — фон warn-баннеров. */
     val warnContainer: Color,
+    /** ПЛОТНЫЙ фон warn-баннеров поверх контента (handoff): без прозрачности —
+     *  полупрозрачный оверлей давал наложение букв (фидбек владельца 19 дек). */
+    val warnSolidContainer: Color,
+    /** Цвет текста кнопок на [warnSolidContainer]. */
+    val warnOnSolidContainer: Color,
     /** Rose/red — ошибки. */
     val error: Color,
     /** red-500/10 — фон error-баннеров. */
@@ -72,6 +77,9 @@ val DefaultSemanticColors = SemanticColors(
     run = Emerald400,
     warn = Amber300,
     warnContainer = AmberContainer,
+    // Dark: тёмный янтарный (amber-900) — текст Amber300 читается уверенно.
+    warnSolidContainer = Color(0xFF713F12),
+    warnOnSolidContainer = Amber300,
     error = Red400,
     errorContainer = RedContainer,
     info = Sky300,
@@ -84,6 +92,10 @@ val LightSemanticColors = SemanticColors(
     run = Emerald500,
     warn = Amber500,
     warnContainer = Color(0x1AF59E0B),
+    // Light: плотный жёлтый фон + затемнённый коричневый текст (контраст вместо
+    // пастельного 10%-агли, на котором перенос «мыльного» фона превращался в мусор).
+    warnSolidContainer = Color(0xFFFDE68A),
+    warnOnSolidContainer = Color(0xFF92400E),
     error = Red600,
     errorContainer = RedContainerLight,
     info = Sky600,
